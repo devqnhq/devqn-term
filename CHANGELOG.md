@@ -2,6 +2,11 @@
 
 ## 1.10.1
 
+Downloads:
+
+- A file you download again is saved as "file (1)", "file (2)" and so on, like in a browser, instead of asking. Uploads
+  and whole folders still ask
+
 Fixes for cases where a file could be lost or damaged:
 
 - Two transfers to the same file no longer run at the same time, which mixed them. The second one asks and waits
@@ -13,7 +18,7 @@ Fixes for cases where a file could be lost or damaged:
 - FTP servers often hide files such as `.htaccess`. The app now asks before replacing them, and undo and
   synchronizing no longer take them for missing
 - Windows servers do not tell "A.txt" from "a.txt". Uploads ask before replacing such a file, and two new files with
-  such names both arrive, one as "a (2).txt". The same goes for downloads to Windows
+  such names both arrive, one as "a (1).txt". The same goes for downloads to Windows
 - New file and rename never replace an existing file, also when the list on screen is old
 - Starting the app twice shows the window that is open. Two windows could overwrite each other's sessions and history
 - Clearing the history while files are on their way no longer breaks the rest of them
@@ -21,10 +26,14 @@ Fixes for cases where a file could be lost or damaged:
 - Text typed into the comparison window while it saves counts as unsaved
 - Removing the master password stops if some passwords cannot be read, instead of losing them
 
+- An empty file or folder on some FTP servers no longer blocks the whole session
+- After deleting a file, the keyboard still works in the list
+
 Terminal:
 
 - The right mouse button works like in Windows Terminal: with a selection it only copies, without one it pastes
 - Ctrl+C copies if something is selected, and interrupts otherwise
+- Ctrl+Tab in a terminal goes to the next tab. It skipped one
 
 Security and others:
 
@@ -32,6 +41,7 @@ Security and others:
 - The certificate of an RDP server behind a jump host is remembered by the address of that server and of the jump host,
   so a change is noticed. You will be asked about it once more
 - Closing a serial tab frees the port
+- Emptying the history deletes all kept copies at once. Those of the last ten minutes stayed for a while
 
 ## 1.10.0
 
