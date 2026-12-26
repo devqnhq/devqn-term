@@ -1,0 +1,24 @@
+# Testing on Windows
+
+Read this before a release, or after a change to something that only exists on Windows. The end-to-end tests run on Linux
+and cannot see any of this. Use servers and folders made for testing.
+
+Windows and installer:
+
+- Install over the last version, start, uninstall. Sessions stay.
+- Start the app twice: the first window comes to the front, no second one opens.
+
+Terminals and files:
+
+- PowerShell, CMD, WSL and Git Bash open and take Vietnamese text.
+- A serial port opens, and is free after the tab is closed.
+- Files dragged from Explorer arrive. Deleted files on this computer go to the recycle bin. All drives are listed.
+- Signing in with Pageant, and X11 with VcXsrv.
+
+RDP, with a real Windows server:
+
+- Windows key, Alt+Tab and Alt+F4 go to the server, and come back to this computer when the screen loses the focus.
+- Vietnamese typed with Unikey or EVKey arrives correctly.
+- Text and files are copied both ways. Files dropped on the screen arrive. Sound plays.
+
+Then write down which of these ran, and which did not.

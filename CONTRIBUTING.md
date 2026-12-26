@@ -7,30 +7,8 @@ Bug reports, translations, importers and features are welcome. For a larger chan
 ## Layout
 
 The backend is Rust (`src-tauri/src`), the interface is Svelte 5 and TypeScript (`src`), joined by [Tauri 2](https://tauri.app).
-
-| Backend | Purpose |
-| --- | --- |
-| `lib.rs` | Commands called by the interface |
-| `ssh.rs`, `tunnel.rs`, `x11.rs` | SSH connections, tunnels, X11 |
-| `files.rs`, `ftp.rs` | One set of file operations for this computer, SFTP and FTP |
-| `transfer.rs`, `edit.rs` | Transfer queue, folder comparison, editing in other programs |
-| `history.rs` | Undo for servers: keeps what is replaced or deleted |
-| `rdp.rs`, `picture.rs` | RDP with IronRDP, sent to the page as whole frames |
-| `keyboard.rs` | Sends all keys to the RDP server with a keyboard hook (Windows) |
-| `watch.rs` | Uploads what changes in a folder |
-| `serve.rs` | HTTP, FTP and TFTP servers |
-| `vendor/` | Copies of two IronRDP crates with one fix each, see their `README.devqn.md` |
-| `term.rs`, `net.rs` | Local shells, serial, Telnet, network tools |
-| `import/` | Importers of other tools |
-| `store.rs`, `vault.rs`, `trust.rs` | Session file, keychain, known servers |
-
-| Interface | Purpose |
-| --- | --- |
-| `App.svelte` | Window, tabs, panes, keyboard |
-| `state.svelte.ts` | Shared state and helpers |
-| `Terminal`, `Screen`, `Vnc`, `FileManager` | Content of a tab |
-| `pane.svelte.ts`, `transfers.svelte.ts` | State of a file panel and of the transfer queue |
-| `locales/` | Translations |
+[docs/codebase-map.md](docs/codebase-map.md) names the file for each subject, and [docs/README.md](docs/README.md) leads to
+everything else.
 
 ## Before a pull request
 
@@ -49,8 +27,8 @@ DQT_SSH='user:password@127.0.0.1:22' cargo test --manifest-path src-tauri/Cargo.
 
 The variables are described at the top of that file. Use a server made for testing: files are created and deleted.
 
-The end-to-end tests in `e2e` click through every feature of the real app, against real servers. See
-[e2e/README.md](e2e/README.md).
+The end-to-end tests in `e2e` click through every feature of the real app, against real servers. With Docker, `e2e/docker.sh`
+runs them on any system. See [docs/development/testing/e2e.md](docs/development/testing/e2e.md).
 
 ## Add a language
 
