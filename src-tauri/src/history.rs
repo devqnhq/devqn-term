@@ -334,6 +334,8 @@ impl History {
         let h = hash(b);
         let path = self.blob(&h);
         if path.exists() {
+            // In use again, so it counts as new for `sweep`
+            let _ = std::fs::File::options().append(true).open(&path).and_then(|f| f.set_modified(SystemTime::now()));
             return Ok(h);
         }
         let sealed = match self.key.get().copied().flatten() {
@@ -620,6 +622,10 @@ impl History {
     }
     /// Drops what is too old, and then the oldest until the rest fits. Contents nobody refers to go with it.
     pub fn prune(&self) {
+        self.sweep(600)
+    }
+    /// `grace` is in seconds: a file written a moment ago may belong to an item that is just being added.
+    pub fn sweep(&self, grace: u64) {
         let (max, days) = {
             let i = self.inner.lock().unwrap();
             (i.max_bytes, i.days)
@@ -628,6 +634,8 @@ impl History {
         let old: Vec<u64> = self.inner.lock().unwrap().sets.keys().copied().filter(|id| *id < limit).collect();
         self.forget(&old);
         loop {
+            // Listed before the sets, so that whatever is kept from now on is not in this list
+            let blobs: Vec<_> = self.blobs().collect();
             // Another window of the app may have added sets that this one does not know
             let files = std::fs::read_dir(self.dir.join("sets")).into_iter().flatten().flatten();
             let theirs: Vec<Set> = files.filter_map(|e| read_set(&e.path())).collect();
@@ -641,11 +649,12 @@ impl History {
                     .collect()
             };
             let mut total = 0;
-            for (p, n) in self.blobs().collect::<Vec<_>>() {
+            for (p, n) in blobs {
                 let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                // A file written a moment ago may belong to an item that is just being added
-                let fresh =
-                    p.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e.as_secs() < 600));
+                let fresh = p
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .is_ok_and(|t| t.elapsed().is_ok_and(|e| e.as_secs() < grace));
                 if used.contains(&name) || fresh {
                     total += n
                 } else {

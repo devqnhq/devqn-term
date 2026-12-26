@@ -1601,7 +1601,8 @@ fn kept(c: &Core, id: u64, item: usize) -> anyhow::Result<Vec<u8>> {
 fn history_forget(c: State<Core>, ids: Vec<u64>) {
     let ids = if ids.is_empty() { c.history.sets().iter().map(|s| s.head.id).collect() } else { ids };
     c.history.forget(&ids);
-    c.history.prune()
+    // Whoever empties the history expects the contents to be gone now, not in ten minutes
+    c.history.sweep(3)
 }
 /// Bytes in use, and whether they are encrypted.
 #[tauri::command(async)]

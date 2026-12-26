@@ -242,3 +242,19 @@ async fn two_windows_respect_each_other() {
     assert!(History::open(d.path()).inner.lock().unwrap().sets.is_empty());
     assert!(!d.path().join(format!("history/sets/{s}.jsonl")).exists());
 }
+
+#[tokio::test]
+async fn forgotten_contents_leave_the_disk() {
+    let d = tempfile::tempdir().unwrap();
+    let h = History::open(d.path());
+    h.set_key(None);
+    let f = d.path().join("conf");
+    std::fs::write(&f, "secret").unwrap();
+    let s = h.begin(Action::Edit, "p", "n", None);
+    h.before(s, &Fs::Local, f.to_str().unwrap()).await.unwrap();
+    h.forget(&[s]);
+    h.prune();
+    assert!(h.size() > 0); // the hourly run is careful with new files
+    h.sweep(0);
+    assert_eq!(h.size(), 0);
+}
