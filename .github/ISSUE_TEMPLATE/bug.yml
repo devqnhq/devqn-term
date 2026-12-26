@@ -1,0 +1,46 @@
+name: Something does not work
+description: Report a problem with DevQN Term
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Everyone can read this.** Remove real server addresses, user names, passwords and keys, also from pictures and logs. Write `10.0.0.5` instead.
+        English or Vietnamese are both fine. Viết tiếng Việt cũng được.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it ourselves?
+      placeholder: |
+        1. Open an SFTP session
+        2. ...
+    validations: { required: true }
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part?
+      options: [Terminal or SSH, 'Files (SFTP, FTP)', Remote Desktop (RDP), VNC, Undo, Tunnels, Network tools, Settings or saved sessions, Installing, Something else]
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Version of DevQN Term
+      description: It is in the title of the window.
+      placeholder: 1.10.1
+    validations: { required: true }
+  - type: input
+    id: system
+    attributes:
+      label: Your system, and the server's if it matters
+      placeholder: Windows 11, server is Ubuntu 24.04
+    validations: { required: true }
+  - type: textarea
+    id: more
+    attributes:
+      label: Pictures or messages
+      description: Look through them for addresses and names first.
