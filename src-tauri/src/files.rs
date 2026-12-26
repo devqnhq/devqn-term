@@ -6,6 +6,7 @@ use russh_sftp::{
     protocol::OpenFlags,
 };
 use serde::Serialize;
+use sha2::Digest;
 use std::{
     path::{Component, Path, PathBuf},
     pin::Pin,
@@ -161,8 +162,25 @@ fn drives() -> Vec<Entry> {
         .collect()
 }
 fn local_entry(e: &std::fs::DirEntry) -> Option<Entry> {
-    let m = e.metadata().ok()?; // does not follow links
     let name = e.file_name().into_string().ok()?;
+    let m = match e.metadata() {
+        Ok(m) => m, // does not follow links
+        Err(x) if x.kind() == std::io::ErrorKind::NotFound => return None,
+        // It is there, even if nothing more can be said. A comparison must not take it for missing
+        Err(_) => {
+            let t = e.file_type().ok();
+            return Some(Entry {
+                path: e.path().to_str()?.into(),
+                hidden: false,
+                name,
+                dir: t.is_some_and(|t| t.is_dir()),
+                link: t.is_some_and(|t| t.is_symlink()),
+                size: 0,
+                modified: 0,
+                mode: None,
+            });
+        }
+    };
     #[cfg(windows)]
     let (hidden, mode) = (std::os::windows::fs::MetadataExt::file_attributes(&m) & 2 != 0, None);
     #[cfg(unix)]
@@ -231,7 +249,9 @@ impl Fs {
                 let d = dir.to_string();
                 tokio::task::spawn_blocking(move || {
                     let r = std::fs::read_dir(&d).with_context(|| t!("Cannot open {0}", d))?;
-                    anyhow::Ok(r.filter_map(|e| local_entry(&e.ok()?)).collect())
+                    // Half a list would look like deleted files
+                    let all = r.collect::<std::io::Result<Vec<_>>>().with_context(|| t!("Cannot open {0}", d))?;
+                    anyhow::Ok(all.iter().filter_map(local_entry).collect())
                 })
                 .await??
             }
@@ -257,6 +277,24 @@ impl Fs {
         };
         v.sort_by_key(|e| (!e.dir, e.name.to_lowercase()));
         Ok(v)
+    }
+
+    /// Like `list`, but fails if some lines of an FTP server could not be understood. To find out what is missing.
+    pub async fn list_all(&self, dir: &str) -> Result<Vec<Entry>> {
+        let v = self.list(dir).await?;
+        if let Self::Ftp(f) = self
+            && f.lock().await.unread
+        {
+            bail!(t!("The server lists {0} in a way that cannot be read completely.", dir))
+        }
+        Ok(v)
+    }
+    /// Whether there is a file, without looking through the folder. Folders may be missed over FTP.
+    pub async fn exists_quick(&self, path: &str) -> Result<bool> {
+        match self {
+            Self::Ftp(f) => Ok(f.lock().await.size(path).await?.is_some()),
+            _ => self.exists(path).await,
+        }
     }
 
     /// Follows links. `None` when there is nothing at this path.
@@ -298,6 +336,33 @@ impl Fs {
     }
     pub async fn exists(&self, path: &str) -> Result<bool> {
         Ok(self.stat(path).await?.is_some())
+    }
+    /// Creates an empty file. Never touches one that exists, whatever its upper and lower case.
+    pub async fn create(&self, p: &str) -> Result<()> {
+        match self {
+            Self::Local => tokio::fs::File::options().write(true).create_new(true).open(p).await.map(drop)?,
+            Self::Sftp(s) => {
+                let mode = OpenFlags::CREATE | OpenFlags::WRITE | OpenFlags::EXCLUDE;
+                s.open_with_flags(p, mode).await?.shutdown().await?
+            }
+            // FTP has no such command, so the caller looks first
+            Self::Ftp(_) => self.write_bytes(p, b"").await?,
+        }
+        Ok(())
+    }
+    /// The end of a file, from `offset`.
+    pub async fn tail(&self, path: &str, offset: u64) -> Result<Vec<u8>> {
+        let mut out = vec![];
+        self.get(path, offset, &mut out, &Progress::silent()).await?;
+        Ok(out)
+    }
+    /// Whether two files have the same content.
+    pub async fn same(&self, a: &str, other: &Fs, b: &str, stop: &CancellationToken) -> Result<bool> {
+        let quiet = Progress { stop: stop.clone(), ..Progress::silent() };
+        let (mut x, mut y) = (Hasher::default(), Hasher::default());
+        self.get(a, 0, &mut x, &quiet).await?;
+        other.get(b, 0, &mut y, &quiet).await?;
+        Ok(x.0.finalize() == y.0.finalize())
     }
     pub async fn mkdir(&self, p: &str) -> Result<()> {
         match self {
@@ -480,6 +545,22 @@ impl Fs {
     }
 }
 
+/// Takes the hash of what is written to it.
+#[derive(Default)]
+struct Hasher(sha2::Sha256);
+impl AsyncWrite for Hasher {
+    fn poll_write(mut self: Pin<&mut Self>, _: &mut TaskContext<'_>, b: &[u8]) -> Poll<std::io::Result<usize>> {
+        self.0.update(b);
+        Poll::Ready(Ok(b.len()))
+    }
+    fn poll_flush(self: Pin<&mut Self>, _: &mut TaskContext<'_>) -> Poll<std::io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+    fn poll_shutdown(self: Pin<&mut Self>, _: &mut TaskContext<'_>) -> Poll<std::io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+}
+
 /// Copies until the end of `input`, counting from `done`.
 pub async fn pump(
     input: &mut (dyn AsyncRead + Unpin + Send),
@@ -506,9 +587,11 @@ pub async fn copy(from: &Fs, source: &str, to: &Fs, target: &str, offset: u64, p
         // The bytes are counted on the server side: this computer is always faster than the network
         let (counted, plain) = if to.is_local() { (p, &quiet) } else { (&quiet, p) };
         let (mut a, mut b) = tokio::io::duplex(512 * 1024);
+        let whole = std::sync::atomic::AtomicBool::new(false);
         let read = async {
             let r = from.get(source, offset, &mut a, counted).await;
             if r.is_ok() {
+                whole.store(true, std::sync::atomic::Ordering::SeqCst);
                 a.shutdown().await?;
             }
             // Dropping the pipe without a clean end would look like a complete file, so the error is returned below
@@ -516,7 +599,13 @@ pub async fn copy(from: &Fs, source: &str, to: &Fs, target: &str, offset: u64, p
             r
         };
         let write = async {
-            let r = to.put(target, offset, &mut b, plain).await;
+            // Opening the target empties it, so wait until the source really delivers something
+            let mut first = vec![0; 64 * 1024];
+            let n = b.read(&mut first).await?;
+            if n == 0 && !whole.load(std::sync::atomic::Ordering::SeqCst) {
+                return Ok(()); // the error of the reader is returned below
+            }
+            let r = to.put(target, offset, &mut (&first[..n]).chain(&mut b), plain).await;
             drop(b);
             r
         };
@@ -626,4 +715,14 @@ async fn local_paths() {
     let l = Fs::Local.open(&format!("{sub}/x/..")).await.unwrap();
     assert_eq!((l.path.as_str(), l.parent.as_deref(), l.entries.len()), (sub.as_str(), d.path().to_str(), 1));
     assert!(Fs::Local.stat(&Fs::Local.join(&sub, "../a.txt")).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn creating_never_touches_what_is_there() {
+    let d = tempfile::tempdir().unwrap();
+    let f = d.path().join("a").to_string_lossy().into_owned();
+    Fs::Local.create(&f).await.unwrap();
+    std::fs::write(&f, "precious").unwrap();
+    assert!(Fs::Local.create(&f).await.is_err());
+    assert_eq!(std::fs::read_to_string(&f).unwrap(), "precious");
 }

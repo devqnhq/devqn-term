@@ -934,14 +934,19 @@ async fn open_rdp(
         };
         c.typed.lock().unwrap().insert(tab.clone(), password.clone());
         let (mut host, mut port) = (node.host.clone(), node.port);
+        // The same private address is another computer behind another jump host
+        let mut server = format!("{host}:{port}");
+        for n in &via {
+            server += &format!(" via {}:{}", n.host, n.port)
+        }
         if let Some(h) = hops(&app, &c, &tab, via).await? {
             let t = Tunnel { kind: "L".into(), host: node.host.clone(), host_port: node.port, ..Default::default() };
             port = tunnel::start(h, Default::default(), t, stop.clone()).await?;
             host = "127.0.0.1".into();
         }
-        anyhow::Ok((password, host, port))
+        anyhow::Ok((password, server, host, port))
     };
-    let (password, host, port) =
+    let (password, server, host, port) =
         tokio::select! { r = work => r.map_err(text)?, _ = stop.cancelled() => return Err(t!("Cancelled.")) };
     let (a, t) = (app.clone(), tab.clone());
     let events = Arc::new(move |e| match e {
@@ -985,6 +990,7 @@ async fn open_rdp(
     }
     rdp::log("rdp: connecting");
     let o = rdp::Options {
+        server,
         host,
         port,
         user: node.user,
@@ -1418,13 +1424,28 @@ async fn fs_mkdir(c: State<'_, Core>, tab: String, dir: String, name: String) ->
     s.mkdir(&p).await.map_err(text)?;
     Ok(p)
 }
+/// Creates an empty file.
+#[tauri::command]
+async fn fs_create(c: State<'_, Core>, tab: String, dir: String, name: String) -> R<()> {
+    let s = fs_of(&c, &tab).await?;
+    let p = s.join(&dir, &name);
+    // The list on screen can be old, and "a.txt" may be "A.txt", so ask again
+    if s.exists(&p).await.map_err(text)? {
+        return Err(t!("{0} already exists.", name));
+    }
+    keeping(&c, &tab, &s, &p, async |s| s.create(&p).await).await.map_err(text)
+}
 /// Renames or moves something into `dir`.
 #[tauri::command]
 async fn fs_rename(c: State<'_, Core>, tab: String, from: String, dir: String, name: String) -> R<()> {
     let s = fs_of(&c, &tab).await?;
     let to = s.join(&dir, &name);
     // Changing only upper and lower case is the same file on Windows and macOS
-    if to.to_lowercase() != from.to_lowercase() && s.exists(&to).await.map_err(text)? {
+    let taken = match to.to_lowercase() == from.to_lowercase() {
+        true => to != from && s.list(&dir).await.map_err(text)?.iter().any(|e| e.path == to),
+        false => s.exists(&to).await.map_err(text)?,
+    };
+    if taken {
         return Err(t!("{0} already exists.", name));
     }
     s.rename(&from, &to).await.map_err(text)?;
@@ -1489,8 +1510,15 @@ async fn transfer_add(
     picks: Vec<Pick>,
     dir: String,
     rule: transfer::Rule,
-) -> R<usize> {
-    c.queue.add(&from, &to, picks, &dir, rule).await.map_err(text)
+) -> R<u64> {
+    let batch = c.queue.new_batch();
+    c.queue.add_as(&from, &to, picks, &dir, rule, Action::Upload, batch).await.map_err(text)?;
+    Ok(batch)
+}
+/// Waits for the files that `transfer_add` returned the number of. True if all of them arrived.
+#[tauri::command]
+async fn transfer_wait(c: State<'_, Core>, batch: u64) -> R<bool> {
+    Ok(c.queue.arrived(batch).await)
 }
 
 // ---- History ----
@@ -1690,7 +1718,16 @@ pub fn run() {
         relays: Default::default(),
         dir,
     };
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Two windows would overwrite each other's session list. Starting the app again shows the one that runs
+    #[cfg(any(windows, target_os = "macos"))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+        }
+    }));
+    builder
         // Windows does not call the keyboard hook of a program that also listens to raw input, which Tauri does by default
         .device_event_filter(tauri::DeviceEventFilter::Always)
         .plugin(tauri_plugin_dialog::init())
@@ -1768,6 +1805,7 @@ pub fn run() {
             fs_compare,
             fs_delete,
             fs_mkdir,
+            fs_create,
             fs_rename,
             fs_read,
             fs_write,
@@ -1778,6 +1816,7 @@ pub fn run() {
             reveal_local,
             edit_outside,
             transfer_add,
+            transfer_wait,
             history_list,
             history_place,
             history_now,

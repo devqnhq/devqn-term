@@ -63,7 +63,7 @@ export interface Pick {
   /** Target folder, if it differs from the common one. */
   to?: string;
 }
-/** Adds files and folders to the queue. Empty tab ids mean this computer. */
+/** Adds files and folders to the queue. Empty tab ids mean this computer. Returns the batch, if all were added. */
 export async function transfer(
   from: string,
   to: string,
@@ -74,7 +74,7 @@ export async function transfer(
   if (!picks.length) return;
   queue.reading++;
   try {
-    await invoke('transfer_add', { from, to, picks, dir, rule });
+    return await invoke<number>('transfer_add', { from, to, picks, dir, rule });
   } catch (e) {
     ui.alert(t('Some files were not added'), String(e));
   } finally {

@@ -120,6 +120,8 @@ async fn same_size_and_no_times_still_shows_a_change() {
     assert_eq!(w.h.check(s.head.id, &Fs::Local).await.unwrap(), [Check::Changed]);
 }
 
+/// Servers write paths with "/", which this computer can only play where it does the same.
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn deleted_folders_come_back() {
     let w = World::new();
@@ -217,4 +219,26 @@ async fn contents_are_encrypted_shared_and_pruned() {
     w.h.forget(&ids);
     w.h.prune();
     assert_eq!(w.h.blobs().count(), 0);
+}
+
+#[tokio::test]
+async fn two_windows_respect_each_other() {
+    let d = tempfile::tempdir().unwrap();
+    let (one, two) = (History::open(d.path()), History::open(d.path()));
+    one.set_key(None);
+    two.set_key(None);
+    let f = d.path().join("conf");
+    std::fs::write(&f, "precious").unwrap();
+    let s = one.begin(Action::Edit, "p", "n", None);
+    let m = one.before(s, &Fs::Local, f.to_str().unwrap()).await.unwrap();
+    let h = one.set(s).unwrap().items[0].before.as_ref().unwrap().hash.clone().unwrap();
+    let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    std::fs::File::options().write(true).open(one.blob(&h)).unwrap().set_modified(old).unwrap();
+    two.prune();
+    assert_eq!(one.content(&h).unwrap(), b"precious");
+    // Finishing something that was cleared meanwhile does not bring half of it back
+    one.forget(&[s]);
+    one.finish(m, None).unwrap();
+    assert!(History::open(d.path()).inner.lock().unwrap().sets.is_empty());
+    assert!(!d.path().join(format!("history/sets/{s}.jsonl")).exists());
 }

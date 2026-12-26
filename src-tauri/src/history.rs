@@ -193,6 +193,9 @@ impl History {
     pub fn sets(&self) -> Vec<Set> {
         self.inner.lock().unwrap().sets.values().rev().filter(|s| !s.items.is_empty()).cloned().collect()
     }
+    pub fn has(&self, id: u64) -> bool {
+        self.inner.lock().unwrap().sets.contains_key(&id)
+    }
     pub fn set(&self, id: u64) -> Result<Set> {
         self.inner.lock().unwrap().sets.get(&id).cloned().context(t!("This entry is no longer in the history."))
     }
@@ -293,6 +296,10 @@ impl History {
     }
     pub fn finish(&self, m: Mark, is: Option<Was>) -> Result<()> {
         let mut i = self.inner.lock().unwrap();
+        // Cleared meanwhile
+        if !i.sets.contains_key(&m.set) {
+            return Ok(());
+        }
         self.write(m.set, &Line::After(m.item, is.clone()), false)?;
         if let Some(x) = i.sets.get_mut(&m.set).and_then(|s| s.items.get_mut(m.item)) {
             x.after = Some(is)
@@ -621,9 +628,17 @@ impl History {
         let old: Vec<u64> = self.inner.lock().unwrap().sets.keys().copied().filter(|id| *id < limit).collect();
         self.forget(&old);
         loop {
+            // Another window of the app may have added sets that this one does not know
+            let files = std::fs::read_dir(self.dir.join("sets")).into_iter().flatten().flatten();
+            let theirs: Vec<Set> = files.filter_map(|e| read_set(&e.path())).collect();
             let used: HashSet<String> = {
                 let i = self.inner.lock().unwrap();
-                i.sets.values().flat_map(|s| &s.items).filter_map(|x| x.before.as_ref()?.hash.clone()).collect()
+                i.sets
+                    .values()
+                    .chain(&theirs)
+                    .flat_map(|s| &s.items)
+                    .filter_map(|x| x.before.as_ref()?.hash.clone())
+                    .collect()
             };
             let mut total = 0;
             for (p, n) in self.blobs().collect::<Vec<_>>() {

@@ -75,6 +75,21 @@ pub struct Item {
     /// The partial file belonged to the user before we continued it, so it is never deleted.
     #[serde(skip)]
     adopted: bool,
+    /// Size of what was at the target before we wrote to it. While it still has that size, there is nothing to continue.
+    #[serde(skip)]
+    foreign: Option<u64>,
+    /// How much we may have written at most. A longer file is not ours.
+    #[serde(skip)]
+    wrote: Arc<AtomicU64>,
+    /// An attempt has got as far as copying.
+    #[serde(skip)]
+    begun: bool,
+    /// The same for everything that ends up in the same file, whatever tab it goes through.
+    #[serde(skip)]
+    spot: String,
+    /// Source and target are on the same server.
+    #[serde(skip)]
+    one_place: bool,
     #[serde(skip)]
     rename: bool,
     #[serde(skip)]
@@ -129,6 +144,8 @@ struct Inner {
     single: HashSet<String>,
     /// How many connections a server accepted before it refused one.
     cap: HashMap<String, usize>,
+    /// Batches with files that were taken off the list before they arrived.
+    broken: HashSet<u64>,
 }
 impl Inner {
     fn set(&mut self, id: u64, state: State) {
@@ -152,6 +169,9 @@ impl Inner {
         self.waiting.remove(&id);
         self.changed.remove(&id);
         let i = self.items.remove(&id)?;
+        if i.state != State::Done {
+            self.broken.insert(i.batch);
+        }
         self.removed.push(id);
         Some(i)
     }
@@ -170,6 +190,8 @@ pub struct Queue {
 const KEEP_DONE: usize = 2000;
 /// Blocks in flight may arrive out of order when a connection breaks, so resuming goes back a little.
 const STEP_BACK: u64 = 2 * 1024 * 1024;
+/// A block that was on its way when a transfer stopped may be written, but is not counted. Less than `STEP_BACK`.
+const SLACK: u64 = 1024 * 1024;
 
 impl Queue {
     pub fn new(connect: Connect) -> Arc<Self> {
@@ -188,6 +210,7 @@ impl Queue {
                 spare: HashMap::new(),
                 single: HashSet::new(),
                 cap: HashMap::new(),
+                broken: HashSet::new(),
             }),
             connect,
             limit: Limiter::default(),
@@ -210,13 +233,42 @@ impl Queue {
             return None;
         }
         let mut sets = self.sets.lock().unwrap();
-        if let Some(s) = sets.get(&batch) {
+        // The set can be gone, if the history was cleared meanwhile
+        if let Some(s) = sets.get(&batch).filter(|s| h.has(**s)) {
             return Some((h, *s));
         }
         let (place, name) = place(tab)?;
         let s = h.begin(action, &place, &name, None);
         sets.insert(batch, s);
         Some((h, s))
+    }
+    /// The place a tab leads to. Tabs of the same place show the same files.
+    fn place(&self, tab: &str) -> String {
+        let place = self.history.get().filter(|_| !tab.is_empty()).and_then(|h| (h.1)(tab));
+        place.map_or_else(|| tab.to_string(), |p| p.0)
+    }
+    /// Waits until a batch has come to an end. True if every file arrived.
+    pub async fn arrived(&self, batch: u64) -> bool {
+        loop {
+            {
+                let q = self.inner.lock().unwrap();
+                if q.broken.contains(&batch) {
+                    return false;
+                }
+                let mut busy = false;
+                for i in q.items.values().filter(|i| i.batch == batch) {
+                    match i.state {
+                        State::Done => {}
+                        State::Waiting | State::Asking | State::Active => busy = true,
+                        _ => return false,
+                    }
+                }
+                if !busy {
+                    return true;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(300)).await
+        }
     }
     /// Notes a folder that was created on a server.
     pub fn made(&self, batch: u64, tab: &str, dir: &str, action: Action) {
@@ -290,7 +342,11 @@ impl Queue {
         batch: u64,
     ) -> Result<usize> {
         let (a, b) = (self.fs(from).await?, self.fs(to).await?);
-        let mut have: HashMap<String, HashMap<String, Entry>> = HashMap::new();
+        let mut have: HashMap<String, Names> = HashMap::new();
+        let place = self.place(to);
+        let one = self.place(from) == place;
+        // Files of other batches that are still on their way to the same target
+        let mut held: HashMap<String, Old> = HashMap::new();
         let mut todo = std::collections::VecDeque::new();
         for p in picks {
             let into = p.to.clone().unwrap_or_else(|| dir.to_string());
@@ -301,7 +357,7 @@ impl Queue {
             }
             // Copying a folder into itself would never end
             let sep = |c: char| c == '/' || c == '\\';
-            if from == to && (into == p.path || into.strip_prefix(&p.path).is_some_and(|r| r.starts_with(sep))) {
+            if one && (into == p.path || into.strip_prefix(&p.path).is_some_and(|r| r.starts_with(sep))) {
                 bail!(t!("A folder cannot be copied into itself."))
             }
             todo.push_back((p.path, p.name, is_dir, size, modified, into))
@@ -310,18 +366,29 @@ impl Queue {
         while let Some((source, name, is_dir, size, modified, into)) = todo.pop_front() {
             if !have.contains_key(&into) {
                 let list = b.list(&into).await?;
-                have.insert(into.clone(), list.into_iter().map(|e| (key(&b, &e.name), e)).collect());
+                have.insert(into.clone(), Names::new(&b, list));
+                let q = self.inner.lock().unwrap();
+                let on_way = q.items.values().filter(|i| i.batch != batch).filter(|i| {
+                    matches!(i.state, State::Waiting | State::Asking | State::Active) && i.spot.starts_with(&place)
+                });
+                held.extend(on_way.map(|i| (i.spot.clone(), Old { size: i.size, modified: i.modified })));
             }
-            let target = b.join(&into, &name);
-            let saved = target.rsplit(['/', '\\']).next().unwrap_or(&name).to_string();
-            let old = have[&into].get(&key(&b, &saved)).cloned();
+            let mut target = b.join(&into, &name);
+            let mut at = have[&into].at(&b, &target).await?;
+            let mut old = match &at {
+                Some(k) => have[&into].all.get(k).cloned(),
+                None => unlisted(&b, &target).await?,
+            };
             if is_dir {
                 match &old {
                     None => {
                         b.mkdir(&target).await?;
                         self.made(batch, to, &target, action);
-                        have.insert(target.clone(), HashMap::new());
+                        have.insert(target.clone(), Names::default());
+                        have.get_mut(&into).unwrap().add(&b, &target, true);
                     }
+                    // "Docs" and "docs" are one folder on Windows
+                    Some(e) if e.dir && have.contains_key(&e.path) => target = e.path.clone(),
                     Some(e) if !e.dir && !e.link => bail!(t!("{0} exists and is not a folder.", target)),
                     _ => {}
                 }
@@ -331,6 +398,23 @@ impl Queue {
                 continue;
             }
             count += 1;
+            // Names that differ on the source can be the same here, like "A" and "a", or "a:b" and "a_b"
+            let names = have.get_mut(&into).unwrap();
+            let listed = at.clone();
+            if at.as_ref().is_some_and(|k| names.new.contains(k)) {
+                let mut n = 2;
+                while at.is_some() {
+                    target = b.join(&into, &numbered(&name, n));
+                    at = names.at(&b, &target).await?;
+                    n += 1
+                }
+                old = None
+            }
+            names.add(&b, &target, false);
+            // Ours from now on, however the server writes it
+            names.new.extend(listed);
+            let spot = format!("{place}\n{}", target.to_lowercase());
+            let old_size = old.as_ref().map(|e| Old { size: e.size, modified: e.modified });
             let mut q = self.inner.lock().unwrap();
             q.next += 1;
             let id = q.next;
@@ -344,19 +428,24 @@ impl Queue {
                 target,
                 size,
                 modified,
-                old: old.as_ref().map(|e| Old { size: e.size, modified: e.modified }),
+                old: old_size.or_else(|| held.get(&spot).copied()),
                 done: 0,
                 state: State::Waiting,
                 error: String::new(),
                 resume: false,
                 adopted: false,
+                foreign: None,
+                wrote: Default::default(),
+                begun: false,
+                spot,
+                one_place: one,
                 rename: false,
                 tries: 0,
                 kept: None,
                 action,
                 then: State::Stopped,
             };
-            let state = if from == to && item.source == item.target {
+            let state = if one && item.source == item.target {
                 item.rename = true;
                 State::Waiting
             } else if old.is_some_and(|e| e.dir) {
@@ -380,9 +469,11 @@ impl Queue {
             if q.paused || q.active.len() >= q.max {
                 return;
             }
+            // Two transfers must never write to one file at the same time
+            let taken: HashSet<&str> = q.active.keys().filter_map(|i| Some(q.items.get(i)?.spot.as_str())).collect();
             let found = q.waiting.iter().find(|i| {
                 let i = &q.items[i];
-                q.free(&i.from) && q.free(&i.to)
+                q.free(&i.from) && q.free(&i.to) && !taken.contains(i.spot.as_str())
             });
             let Some(id) = found.copied() else { return };
             let stop = CancellationToken::new();
@@ -436,7 +527,6 @@ impl Queue {
         let mut online = true;
         let mut refused = false;
         let first = item.done;
-        let mut started = false;
         let r = async {
             let a = match self.worker(&from).await {
                 Ok(a) => a,
@@ -460,7 +550,6 @@ impl Queue {
             }
             let report = |n| done.store(n, Ordering::Relaxed);
             let p = Progress { report: &report, stop: stop.clone(), limit: Some(&self.limit) };
-            started = true;
             let keep = self.set_of(item.batch, &to, item.action);
             run(&a, &b, &mut item, &p, keep_time, keep).await?;
             self.give_back(&from, a);
@@ -491,7 +580,7 @@ impl Queue {
             (i.target, i.size, i.modified, i.adopted) = (item.target, item.size, item.modified, item.adopted);
             i.rename = item.rename;
             i.kept = item.kept;
-            i.resume = item.resume || started;
+            (i.resume, i.foreign, i.begun, i.wrote) = (item.resume, item.foreign, item.begun, item.wrote);
             i.done = moved;
             let state = match &r {
                 Ok(()) => {
@@ -664,8 +753,133 @@ impl Queue {
 fn key(fs: &Fs, name: &str) -> String {
     if fs.is_local() && !cfg!(target_os = "linux") { name.to_lowercase() } else { name.into() }
 }
+fn last(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+/// What is in a target folder.
+#[derive(Default)]
+struct Names {
+    all: HashMap<String, Entry>,
+    /// Lower case names, and how they are written in `all`.
+    low: HashMap<String, String>,
+    /// Added by us, so not there yet.
+    new: HashSet<String>,
+}
+impl Names {
+    fn new(fs: &Fs, list: Vec<Entry>) -> Self {
+        let mut n = Self::default();
+        for e in list {
+            let k = key(fs, &e.name);
+            n.low.insert(e.name.to_lowercase(), k.clone());
+            n.all.insert(k, e);
+        }
+        n
+    }
+    fn add(&mut self, fs: &Fs, target: &str, dir: bool) {
+        let (k, name) = (key(fs, last(target)), last(target).to_string());
+        let path = target.to_string();
+        let e = Entry { name, path, dir, link: false, hidden: false, size: 0, modified: 0, mode: None };
+        if !dir {
+            self.new.insert(k.clone());
+        }
+        self.low.insert(last(target).to_lowercase(), k.clone());
+        self.all.insert(k, e);
+    }
+    /// The key of what is at `target`. Servers on Windows do not tell "A" from "a" either, but only they know.
+    async fn at(&self, fs: &Fs, target: &str) -> Result<Option<String>> {
+        let k = key(fs, last(target));
+        if self.all.contains_key(&k) {
+            return Ok(Some(k));
+        }
+        Ok(match self.low.get(&last(target).to_lowercase()) {
+            // Not there yet, so the folder has to tell what kind of server this is
+            Some(k) if self.new.contains(k) => caseless(fs, target).await?.then(|| k.clone()),
+            // FTP cannot be asked for a folder, only be told to open it
+            Some(k) if self.all.get(k).is_some_and(|e| e.dir) => fs.list(target).await.is_ok().then(|| k.clone()),
+            Some(k) if self.all.contains_key(k) && fs.exists(target).await? => Some(k.clone()),
+            _ => None,
+        })
+    }
+    async fn take(&mut self, fs: &Fs, target: &str) -> Result<Option<Entry>> {
+        Ok(self.at(fs, target).await?.and_then(|k| self.all.remove(&k)))
+    }
+}
+/// Whether the folder of `target` can also be reached with upper and lower case swapped.
+async fn caseless(fs: &Fs, target: &str) -> Result<bool> {
+    let dir = &target[..target.len() - last(target).len()];
+    let swap = |c: char| if c.is_ascii_lowercase() { c.to_ascii_uppercase() } else { c.to_ascii_lowercase() };
+    // Nothing to swap, as in "/". Two names too many are better than one file too few
+    if !fs.is_local() && !dir.contains(|c: char| c.is_ascii_alphabetic()) {
+        return Ok(true);
+    }
+    let (dir, other) = (dir.trim_end_matches('/'), dir.trim_end_matches('/').chars().map(swap).collect::<String>());
+    Ok(!fs.is_local() && dir != other && fs.list(&other).await.is_ok())
+}
+/// Many FTP servers do not list files whose name starts with a dot.
+async fn unlisted(fs: &Fs, target: &str) -> Result<Option<Entry>> {
+    if !matches!(fs, Fs::Ftp(_)) || !last(target).starts_with('.') {
+        return Ok(None);
+    }
+    Ok(fs.stat(target).await?.map(|s| Entry {
+        name: last(target).into(),
+        path: target.into(),
+        dir: s.dir,
+        link: false,
+        hidden: true,
+        size: s.size,
+        modified: s.modified,
+        mode: s.mode,
+    }))
+}
+/// Whether two paths are one file on one server. Links can lead there, and so can sessions with other names or users.
+/// `known` says that both lead to the same server, `equal` is the size if both have the same.
+async fn one_file(
+    a: &Fs,
+    x: &str,
+    b: &Fs,
+    y: &str,
+    known: bool,
+    equal: Option<u64>,
+    stop: &CancellationToken,
+) -> Result<bool> {
+    // FTP cannot follow links, so there it is only the content that tells
+    let follow = async |fs: &Fs, p: &str| match fs {
+        Fs::Sftp(_) => fs.real(p).await.unwrap_or_else(|_| p.into()),
+        _ => p.into(),
+    };
+    let (x, y) = (follow(a, x).await, follow(b, y).await);
+    if known && x == y {
+        return Ok(true);
+    }
+    if (!known || matches!(b, Fs::Ftp(_))) && last(&x).eq_ignore_ascii_case(last(&y)) {
+        // A file that appears here when it is made there tells that the folders are the same
+        let probe = format!("devqn-check-{}.tmp", uuid::Uuid::new_v4().simple());
+        let here = format!("{}{probe}", &x[..x.len() - last(&x).len()]);
+        let there = format!("{}{probe}", &y[..y.len() - last(&y).len()]);
+        let (a, b) = (a.clone(), b.clone());
+        // On its own, so that it cleans up even if the transfer is stopped now
+        let seen = tokio::spawn(async move {
+            if b.create(&there).await.is_err() {
+                return Ok(false);
+            }
+            let seen = a.exists(&here).await;
+            let _ = b.remove_now(&there, false).await;
+            seen
+        });
+        if seen.await?? {
+            return Ok(true);
+        }
+    }
+    let Some(n) = equal else { return Ok(false) };
+    // Different files nearly always differ at the end, which saves reading large ones completely
+    if n > MAX_FILE && a.tail(&x, n - STEP_BACK).await? != b.tail(&y, n - STEP_BACK).await? {
+        return Ok(false);
+    }
+    a.same(&x, b, &y, stop).await
+}
 fn part(target: &str) -> String {
-    format!("{target}.part")
+    // Not just ".part", or downloading "a" and "a.part" together would write to the same file
+    format!("{target}.devqn.part")
 }
 
 fn decide(i: &mut Item, rule: Rule) -> State {
@@ -721,28 +935,57 @@ async fn run(
     }
     let now = a.stat(&i.source).await?.ok_or_else(|| anyhow!(t!("{0} no longer exists.", i.source)))?;
     let same = now.size == i.size && (now.modified == 0 || i.modified == 0 || now.modified == i.modified);
-    i.size = now.size;
-    if now.modified > 0 {
-        i.modified = now.modified
-    }
     // Downloads get a temporary name, so an unfinished file is never mistaken for a complete one
     let temp = if b.is_local() { part(&i.target) } else { i.target.clone() };
-    if i.adopted && b.is_local() && !b.exists(&temp).await? {
+    if i.adopted && b.is_local() && b.exists(&i.target).await? {
         b.rename(&i.target, &temp).await?
     }
-    let offset = if i.resume && (same || i.adopted) {
-        b.stat(&temp).await?.map_or(0, |s| s.size).min(i.size).saturating_sub(STEP_BACK)
-    } else {
-        0
+    // The user's own partial file may be continued once. After that, a source that changed starts over
+    let ours = i.resume && if i.begun { same } else { i.adopted };
+    let between = !a.is_local() && !b.is_local();
+    // Smaller files always start at the beginning, so there is no need to ask
+    let there = match ours || between || now.size > STEP_BACK {
+        true => b.stat(&temp).await?.map(|s| s.size),
+        false => None,
     };
+    let known = !i.begun || there != i.foreign && there.is_some_and(|n| n <= i.wrote.load(Ordering::Relaxed) + SLACK);
+    let offset = match ours && known {
+        true => there.unwrap_or(0).min(now.size).saturating_sub(STEP_BACK),
+        false => 0,
+    };
+    // Two sessions can lead to the same server, and writing to a file while reading it destroys it
+    if let (true, false, Some(n)) = (between, i.begun, there)
+        && one_file(a, &i.source, b, &temp, i.one_place, (n == now.size).then_some(n), &p.stop).await?
+    {
+        i.size = now.size;
+        (p.report)(i.size);
+        return Ok(());
+    }
     if let (Some((h, set)), None) = (keep, i.kept) {
-        i.kept = Some(match i.old.is_none() && !i.resume {
+        // The list may be old or not show everything, so ask again. Undo would delete what it believes to be new
+        i.kept = Some(match i.old.is_none() && !i.resume && !b.exists_quick(&i.target).await? {
             true => h.before_new(set, &i.target)?,
             false => h.before(set, b, &i.target).await?,
         })
     }
-    i.resume = true;
-    (p.report)(offset);
+    // From here on, all of this belongs together
+    i.size = now.size;
+    if now.modified > 0 {
+        i.modified = now.modified
+    }
+    if offset == 0 {
+        (i.foreign, i.wrote) = (there, Default::default())
+    } else if !i.begun {
+        (i.foreign, i.wrote) = (None, Arc::new(AtomicU64::new(there.unwrap_or(0))))
+    }
+    (i.resume, i.begun) = (true, true);
+    let wrote = i.wrote.clone();
+    let report = |n| {
+        wrote.fetch_max(n, Ordering::Relaxed);
+        (p.report)(n)
+    };
+    report(offset);
+    let p = &Progress { report: &report, stop: p.stop.clone(), limit: p.limit };
     copy(a, &i.source, b, &temp, offset, p).await?;
     let left = b.stat(&temp).await.ok().flatten();
     if let Some(s) = &left
@@ -750,7 +993,8 @@ async fn run(
     {
         // The source may have grown meanwhile, like a log file
         let source = a.stat(&i.source).await?.map_or(0, |s| s.size);
-        if s.size < source.min(i.size) {
+        // A source that shrank to nothing while it was read was perhaps the target itself
+        if s.size < source.min(i.size) || source < i.size {
             bail!(t!("The copy is incomplete: {0} of {1} bytes.", s.size, i.size))
         }
         i.size = s.size
@@ -793,12 +1037,17 @@ pub async fn compare(a: &Fs, x: &str, b: &Fs, y: &str, stop: &CancellationToken)
         if stop.is_cancelled() {
             bail!(t!("Stopped."))
         }
-        let (from, to) = tokio::try_join!(a.list(&x), b.list(&y))?;
-        let mut to: HashMap<String, Entry> = to.into_iter().map(|e| (key(b, &e.name), e)).collect();
-        for e in from.into_iter().filter(|e| !e.link) {
+        let (from, to) = tokio::try_join!(a.list_all(&x), b.list(&y))?;
+        // An FTP server that lists no such names may still have them, so nothing can be said about those at the target
+        let blind = matches!(a, Fs::Ftp(_)) && !from.iter().any(|e| e.name.starts_with('.'));
+        let mut to = Names::new(b, to);
+        for e in from {
             let target = b.join(&y, &e.name);
-            let saved = target.rsplit(['/', '\\']).next().unwrap_or(&e.name).to_string();
-            let old = to.remove(&key(b, &saved));
+            // Taken out first: what has the name of a link is not "extra", and must not be deleted
+            let old = to.take(b, &target).await?;
+            if e.link {
+                continue;
+            }
             let name = format!("{at}{}", e.name);
             let kind = match &old {
                 None => "new",
@@ -822,7 +1071,7 @@ pub async fn compare(a: &Fs, x: &str, b: &Fs, y: &str, stop: &CancellationToken)
                 old_modified: old.map_or(0, |o| o.modified),
             })
         }
-        out.extend(to.into_values().filter(|e| !e.link).map(|e| Change {
+        out.extend(to.all.into_values().filter(|e| !e.link && !(blind && e.name.starts_with('.'))).map(|e| Change {
             kind: "extra",
             name: format!("{at}{}", e.name),
             source: String::new(),

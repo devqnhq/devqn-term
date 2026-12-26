@@ -48,6 +48,8 @@ pub struct Ftp {
     used: Option<Instant>,
     /// The server speaks TLS from the first byte instead of greeting, as on port 990.
     implicit: bool,
+    /// The last list had lines that could not be understood.
+    pub unread: bool,
 }
 
 /// How to ask for a listing, and who opens the data connection.
@@ -236,6 +238,7 @@ impl Ftp {
             settled: false,
             used: None,
             implicit: false,
+            unread: false,
         };
         f.implicit = f.login.port == 990;
         f.connect().await?;
@@ -449,9 +452,15 @@ impl Ftp {
             self.settled = got.is_ok();
         }
         let (lines, mlsd) = (got?, self.way.1);
-        let parsed =
-            lines.iter().filter_map(|l| if mlsd { ListParser::parse_mlsd(l).ok() } else { File::from_str(l).ok() });
+        let parsed: Vec<Option<File>> = lines
+            .iter()
+            .filter(|l| !l.trim().is_empty() && !l.starts_with("total "))
+            .map(|l| if mlsd { ListParser::parse_mlsd(l).ok() } else { File::from_str(l).ok() })
+            .collect();
+        self.unread = parsed.iter().any(Option::is_none);
         Ok(parsed
+            .into_iter()
+            .flatten()
             .filter(|f| !matches!(f.name(), "." | "..") && !f.name().contains('/'))
             .map(|f| Entry {
                 name: f.name().into(),
@@ -492,6 +501,7 @@ impl Ftp {
             settled: self.settled,
             used: None,
             implicit: self.implicit,
+            unread: false,
         };
         f.live().await?;
         Ok(f)

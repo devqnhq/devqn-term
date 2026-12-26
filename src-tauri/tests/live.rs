@@ -179,7 +179,18 @@ fn rdp_draws_types_and_resizes() {
     let s2 = slot.clone();
     let n = Arc::new(AtomicUsize::new(0));
     let s = rdp::start(
-        rdp::Options { host, port, user, password, width: 1024, height: 768, scale: 100, admin: false, mute: true },
+        rdp::Options {
+            server: "office:3389".into(),
+            host,
+            port,
+            user,
+            password,
+            width: 1024,
+            height: 768,
+            scale: 100,
+            admin: false,
+            mute: true,
+        },
         trust,
         asker(None, true, n.clone()),
         Arc::new(move |f: Vec<u8>| {
@@ -225,6 +236,8 @@ fn rdp_draws_types_and_resizes() {
         let s = screen.lock().unwrap();
         (s.0, s.1)
     };
+    // The certificate belongs to the server, not to the port of a tunnel that leads there
+    assert_eq!(std::fs::read_to_string(d.path().join("trusted.json")).unwrap().matches("rdp office:3389").count(), 1);
     // A lost connection would have been reported before we close it
     let early = log.lock().unwrap().iter().any(|e| e.starts_with("Closed"));
     s.close();
@@ -269,6 +282,7 @@ fn rdp_shows_whole_frames() {
     let tx = Mutex::new(tx);
     let s = rdp::start(
         rdp::Options {
+            server: format!("{host}:{port}"),
             host,
             port,
             user,
@@ -539,4 +553,205 @@ async fn ftp_through_a_jump_host() {
     round_trip(&f, &src, &home, &d.path().join("back")).await;
     assert_eq!(std::fs::read(d.path().join("back/jump/a.bin")).unwrap(), vec![7u8; 5_000_000]);
     f.remove(&files::join(&home, "jump"), true).await.unwrap();
+}
+
+/// Two sessions can lead to the same server. Copying a file onto itself must not empty it.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_on_a_server_is_emptied_by_mistake() {
+    use devqn_term::transfer::{Pick, Queue, Rule, State};
+    let Some(t) = parse("DQT_SSH") else { return };
+    let d = tempfile::tempdir().unwrap();
+    let trust = Arc::new(TrustStore::new(d.path()));
+    let ask = asker(Some(t.1.clone()), true, Arc::default());
+    let to = Target { host: t.2.clone(), port: t.3, user: t.0.clone(), key_path: String::new() };
+    let c = ssh::connect(&to, Some(t.1.clone()), false, trust.clone(), ask.clone(), None).await.unwrap();
+    let one = files::Fs::Sftp(Arc::new(ssh::sftp(&c.handle).await.unwrap()));
+    let two = match parse("DQT_FTP") {
+        Some((user, password, host, port)) => {
+            let l = devqn_term::ftp::Login { host, port, user, password, tls: false, via: None };
+            files::Fs::Ftp(Arc::new(tokio::sync::Mutex::new(devqn_term::ftp::Ftp::open(l, trust, ask).await.unwrap())))
+        }
+        None => files::Fs::Sftp(Arc::new(ssh::sftp(&c.handle).await.unwrap())),
+    };
+    let home = one.real(".").await.unwrap();
+    let dir = files::join(&home, "itself");
+    let _ = one.remove(&dir, true).await;
+    one.mkdir(&dir).await.unwrap();
+    let f = files::join(&dir, "f");
+    let data: Vec<u8> = (0..6_000_000u32).map(|i| (i.wrapping_mul(2654435761) >> 24) as u8).collect();
+    one.write_bytes(&f, &data).await.unwrap();
+
+    let (a, b) = (one.clone(), two.clone());
+    let q = Queue::new(Arc::new(move |t| {
+        let f = if t == "one" { a.clone() } else { b.clone() };
+        Box::pin(async move { Some(f) })
+    }));
+    for (from, to) in [("one", "two"), ("two", "one")] {
+        let pick = Pick { path: f.clone(), name: "f".into(), dir: false, to: None };
+        q.add(from, to, vec![pick], &dir, Rule::Replace).await.unwrap();
+        let mut state = State::Waiting;
+        for _ in 0..200 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            state = q.changes().and_then(|u| u.items.last().map(|i| i.state)).unwrap_or(state);
+            if matches!(state, State::Done | State::Failed) {
+                break;
+            }
+        }
+        assert_eq!(state, State::Done);
+        assert!(one.read_bytes(&f, 10_000_000).await.unwrap() == data, "{from} to {to}");
+    }
+    for s in [&one, &two] {
+        // A source that opens but cannot be read
+        let bad = d.path().to_str().unwrap();
+        assert!(files::copy(&files::Fs::Local, bad, s, &f, 0, &files::Progress::silent()).await.is_err());
+        assert_eq!(s.stat(&f).await.unwrap().unwrap().size, 6_000_000);
+    }
+    assert!(one.create(&f).await.is_err());
+    assert_eq!(one.stat(&f).await.unwrap().unwrap().size, 6_000_000);
+    one.create(&files::join(&dir, "g")).await.unwrap();
+    two.create(&files::join(&dir, "h")).await.unwrap();
+    assert_eq!(two.list(&dir).await.unwrap().len(), 3);
+    one.remove(&dir, true).await.unwrap();
+}
+
+/// DQT_CASELESS=user:password@host:port of an FTP server that does not tell "A" from "a", like those on Windows.
+#[tokio::test(flavor = "multi_thread")]
+async fn caseless_servers_keep_their_files() {
+    use devqn_term::transfer::{Pick, Queue, Rule, State, compare};
+    let Some((user, password, host, port)) = parse("DQT_CASELESS") else { return };
+    let d = tempfile::tempdir().unwrap();
+    let l = devqn_term::ftp::Login { host, port, user, password, tls: false, via: None };
+    let trust = Arc::new(TrustStore::new(d.path()));
+    let ftp = devqn_term::ftp::Ftp::open(l, trust, asker(None, true, Arc::default())).await.unwrap();
+    let s = files::Fs::Ftp(Arc::new(tokio::sync::Mutex::new(ftp)));
+    let _ = s.remove("/ci", true).await;
+    s.mkdir("/ci").await.unwrap();
+    s.write_text("/ci/Report.txt", "theirs").await.unwrap();
+    s.write_text("/ci/extra", "").await.unwrap();
+    let here = d.path().join("here");
+    std::fs::create_dir(&here).unwrap();
+    std::fs::write(here.join("report.txt"), "mine is longer").unwrap();
+    // The same file, so it is changed and not both new and extra
+    let c = compare(&files::Fs::Local, here.to_str().unwrap(), &s, "/ci", &CancellationToken::new()).await.unwrap();
+    let c: Vec<_> = c.iter().map(|c| (c.kind, c.name.as_str())).collect();
+    assert_eq!(c, [("changed", "report.txt"), ("extra", "extra")]);
+    // An upload asks
+    let s2 = s.clone();
+    let q = Queue::new(Arc::new(move |_| {
+        let s = s2.clone();
+        Box::pin(async move { Some(s) })
+    }));
+    let path = here.join("report.txt").to_str().unwrap().to_string();
+    let pick = Pick { path, name: "report.txt".into(), dir: false, to: None };
+    q.add("", "s", vec![pick], "/ci", Rule::Ask).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(q.changes().unwrap().items[0].state, State::Asking);
+    assert_eq!(s.read_text("/ci/Report.txt").await.unwrap(), "theirs");
+    // Two names that are one there stay two files, also when both are new
+    let two = d.path().join("two");
+    std::fs::create_dir_all(two.join("Docs")).unwrap();
+    std::fs::create_dir(two.join("docs")).unwrap();
+    for (n, text) in [("A.txt", "1"), ("a.txt", "2"), ("Docs/x", "3"), ("docs/X", "4")] {
+        std::fs::write(two.join(n), text).unwrap()
+    }
+    // The server does not list this one, but it is there
+    s.write_text("/ci/.env", "secret").await.unwrap();
+    std::fs::write(d.path().join(".env"), "new").unwrap();
+    assert!(!s.list("/ci").await.unwrap().iter().any(|e| e.name == ".env"));
+    let pick = |p: &Path, dir| Pick {
+        path: p.to_str().unwrap().into(),
+        name: p.file_name().unwrap().to_str().unwrap().into(),
+        dir,
+        to: None,
+    };
+    q.add("", "s", vec![pick(&two, true), pick(&d.path().join(".env"), false)], "/ci", Rule::Ask).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    let asks: Vec<_> = q.changes().unwrap().items.into_iter().filter(|i| i.state != State::Done).collect();
+    assert_eq!(asks.iter().map(|i| (i.name.as_str(), i.state)).collect::<Vec<_>>(), [(".env", State::Asking)]);
+    let mut all = String::new();
+    for dir in ["/ci/two", "/ci/two/Docs"] {
+        for e in s.list(dir).await.unwrap().iter().filter(|e| !e.dir) {
+            all += &s.read_text(&e.path).await.unwrap()
+        }
+    }
+    let mut all: Vec<char> = all.chars().collect();
+    all.sort();
+    assert_eq!(all, ['1', '2', '3', '4']);
+    // What it does not list is not missing
+    let back = d.path().join("back");
+    std::fs::create_dir(&back).unwrap();
+    std::fs::write(back.join(".env"), "").unwrap();
+    std::fs::write(back.join("gone"), "").unwrap();
+    let c = compare(&s, "/ci", &files::Fs::Local, back.to_str().unwrap(), &CancellationToken::new()).await.unwrap();
+    assert_eq!(c.iter().filter(|c| c.kind == "extra").map(|c| c.name.as_str()).collect::<Vec<_>>(), ["gone"]);
+    s.remove_now("/ci/.env", false).await.unwrap();
+    s.remove("/ci", true).await.unwrap();
+}
+
+/// A pause in the middle of a block must not lose what is already on the server. And a large file that a link leads to
+/// is not copied onto itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_paused_upload_continues() {
+    use devqn_term::transfer::{Pick, Queue, Rule, State};
+    let Some(t) = parse("DQT_SSH") else { return };
+    let d = tempfile::tempdir().unwrap();
+    let to = Target { host: t.2.clone(), port: t.3, user: t.0.clone(), key_path: String::new() };
+    let ask = asker(Some(t.1.clone()), true, Arc::default());
+    let c = ssh::connect(&to, Some(t.1.clone()), false, Arc::new(TrustStore::new(d.path())), ask, None).await.unwrap();
+    let s = files::Fs::Sftp(Arc::new(ssh::sftp(&c.handle).await.unwrap()));
+    let dir = files::join(&s.real(".").await.unwrap(), "paused");
+    let _ = s.remove(&dir, true).await;
+    s.mkdir(&dir).await.unwrap();
+    let data: Vec<u8> = (0..70_000_000u32).map(|i| (i.wrapping_mul(2654435761) >> 24) as u8).collect();
+    let f = d.path().join("big");
+    std::fs::write(&f, &data).unwrap();
+    let s2 = s.clone();
+    let q = Queue::new(Arc::new(move |_| {
+        let s = s2.clone();
+        Box::pin(async move { Some(s) })
+    }));
+    let pick = |path: String| Pick { path, name: "big".into(), dir: false, to: None };
+    q.configure(3, 20_000_000, true);
+    q.add("", "s", vec![pick(f.to_str().unwrap().into())], &dir, Rule::Replace).await.unwrap();
+    let last = async || {
+        let mut i = None;
+        for _ in 0..600 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            i = q.changes().and_then(|u| u.items.into_iter().last()).or(i);
+            if i.as_ref().is_some_and(|i| i.state != State::Waiting && i.state != State::Active) {
+                break;
+            }
+        }
+        i.unwrap()
+    };
+    for _ in 0..3 {
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        q.pause(true);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let there = s.stat(&files::join(&dir, "big")).await.unwrap().unwrap().size;
+        q.changes();
+        q.pause(false);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let now = q.changes().unwrap().items[0].done;
+        assert!(there > 5_000_000 && now + 2_200_000 >= there, "{there} on the server, continued at {now}");
+    }
+    q.configure(3, 0, true);
+    assert_eq!(last().await.state, State::Done);
+    let big = files::join(&dir, "big");
+    assert!(s.read_bytes(&big, 80_000_000).await.unwrap() == data);
+
+    let link = files::join(&dir, "link");
+    s.mkdir(&link).await.unwrap();
+    let cmd = format!("ln -s '{big}' '{link}/big'");
+    let mut ch = c.handle.channel_open_session().await.unwrap();
+    ch.exec(true, cmd).await.unwrap();
+    while ch.wait().await.is_some() {}
+    // The same tab, and two tabs that nobody knows to be one server
+    for (a, b) in [("s", "s"), ("s", "other")] {
+        q.add(a, b, vec![pick(files::join(&link, "big"))], &dir, Rule::Replace).await.unwrap();
+        assert_eq!(last().await.state, State::Done);
+        assert_eq!(s.stat(&big).await.unwrap().unwrap().size, data.len() as u64);
+    }
+    assert_eq!(s.list(&dir).await.unwrap().len(), 2);
+    s.remove(&dir, true).await.unwrap();
 }

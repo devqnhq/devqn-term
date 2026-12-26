@@ -22,6 +22,9 @@ use std::{
 use tokio::sync::Semaphore;
 
 pub struct Options {
+    /// Host and port the user knows, which the certificate belongs to.
+    pub server: String,
+    /// Where to connect. A tunnel makes this a port of this computer.
     pub host: String,
     pub port: u16,
     pub user: String,
@@ -257,7 +260,8 @@ pub fn start(
         Some((d, u)) => (Some(d), u),
         None => (None, o.user.as_str()),
     };
-    let who = format!("rdp {}:{}", o.host, o.port);
+    // Through a jump host, `host` is a port of this computer that is another one every time
+    let who = format!("rdp {}", o.server);
     let mut b = ConfigBuilder::new()
         .with_destination(Destination::from_parts(&o.host, o.port))
         .with_username(user)

@@ -31,7 +31,9 @@
   async function save(left: boolean) {
     if (!view) return;
     const s = left ? a : b;
-    const text = (left ? view.a : view.b).state.sliceDoc();
+    const side = left ? view.a : view.b;
+    const doc = side.state.doc;
+    const text = side.state.sliceDoc();
     note = t('Saving...');
     try {
       await invoke('fs_write', {
@@ -39,8 +41,9 @@
         path: s.path,
         content: files[left ? 0 : 1].encode(text)
       });
-      if (left) dirtyA = false;
-      else dirtyB = false;
+      // What was typed while saving is not saved yet
+      if (left) dirtyA = !doc.eq(side.state.doc);
+      else dirtyB = !doc.eq(side.state.doc);
       note = t('Saved.');
       onsaved();
     } catch (e) {

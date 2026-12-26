@@ -101,7 +101,7 @@ async fn stops_and_continues() {
     q.changes();
     let i = q.inner.lock().unwrap().items.values().next().unwrap().clone();
     assert!(i.state == State::Waiting && i.done > 4_000_000 && i.done < 20_000_000, "{i:?}");
-    assert!(!to.join("big.bin").exists() && to.join("big.bin.part").exists());
+    assert!(!to.join("big.bin").exists() && to.join("big.bin.devqn.part").exists());
     q.configure(3, 0, true);
     q.pause(false);
     assert_eq!(settle(&q).await[&i.id].state, State::Done);
@@ -149,4 +149,178 @@ fn numbers_names() {
     for (a, b) in [("a.tar.gz", "a (2).tar.gz"), ("a", "a (2)"), (".env", ".env (2)"), ("é.txt", "é (2).txt")] {
         assert_eq!(numbered(a, 2), b)
     }
+}
+
+/// Items of a paused queue, to run them step by step.
+async fn items(f: &Path, to: &Path) -> Vec<Item> {
+    let q = queue();
+    q.pause(true);
+    q.add("", "", vec![pick(f, false)], to.to_str().unwrap(), Rule::Replace).await.unwrap();
+    q.inner.lock().unwrap().items.values().cloned().collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn never_continues_a_file_it_did_not_write() {
+    let d = tempfile::tempdir().unwrap();
+    let to = d.path().join("to");
+    fs::create_dir(&to).unwrap();
+    let f = d.path().join("f");
+    let new = noise(5 << 20);
+    fs::write(&f, &new).unwrap();
+    let mut i = items(&f, &to).await.remove(0);
+    // Something old lies where we are going to write
+    fs::write(part(&i.target), vec![7; 4 << 20]).unwrap();
+    // The first attempt breaks off before it has written anything
+    let stop = CancellationToken::new();
+    stop.cancel();
+    let p = Progress { stop, ..Progress::silent() };
+    assert!(run(&Fs::Local, &Fs::Local, &mut i, &p, true, None).await.is_err());
+    run(&Fs::Local, &Fs::Local, &mut i, &Progress::silent(), true, None).await.unwrap();
+    assert!(fs::read(to.join("f")).unwrap() == new);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_source_that_cannot_be_read_leaves_the_target_alone() {
+    let d = tempfile::tempdir().unwrap();
+    let (gone, f) = (d.path().join("gone"), d.path().join("f"));
+    fs::write(&f, "precious").unwrap();
+    // One cannot be opened, the other opens but cannot be read
+    for bad in [&gone, &d.path().to_path_buf()] {
+        let (bad, f) = (bad.to_str().unwrap(), f.to_str().unwrap());
+        assert!(copy(&Fs::Local, bad, &Fs::Local, f, 0, &Progress::silent()).await.is_err());
+        assert_eq!(fs::read_to_string(f).unwrap(), "precious");
+    }
+    // An empty file is not an error
+    fs::write(&gone, "").unwrap();
+    copy(&Fs::Local, gone.to_str().unwrap(), &Fs::Local, f.to_str().unwrap(), 0, &Progress::silent()).await.unwrap();
+    assert_eq!(fs::read_to_string(&f).unwrap(), "");
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_at_the_source_protects_its_name() {
+    let d = tempfile::tempdir().unwrap();
+    let (x, y) = (d.path().join("x"), d.path().join("y"));
+    fs::create_dir_all(y.join("data")).unwrap();
+    fs::create_dir(&x).unwrap();
+    std::os::unix::fs::symlink(d.path(), x.join("data")).unwrap();
+    fs::write(y.join("extra"), "").unwrap();
+    let stop = CancellationToken::new();
+    let r = compare(&Fs::Local, x.to_str().unwrap(), &Fs::Local, y.to_str().unwrap(), &stop);
+    let r: Vec<_> = r.await.unwrap().into_iter().map(|c| c.name).collect();
+    assert_eq!(r, ["extra"]);
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn names_that_become_the_same_stay_two_files() {
+    let d = tempfile::tempdir().unwrap();
+    let (src, to) = (d.path().join("src"), d.path().join("to"));
+    fs::create_dir(&src).unwrap();
+    fs::create_dir(&to).unwrap();
+    for (n, text) in [("a:b.txt", "1"), ("a_b.txt", "2"), ("a?b.txt", "3")] {
+        fs::write(src.join(n), text).unwrap()
+    }
+    let q = queue();
+    q.add("", "", vec![pick(&src, true)], to.to_str().unwrap(), Rule::Replace).await.unwrap();
+    assert!(settle(&q).await.values().all(|i| i.state == State::Done));
+    let mut all: Vec<_> =
+        fs::read_dir(to.join("src")).unwrap().map(|e| fs::read_to_string(e.unwrap().path()).unwrap()).collect();
+    all.sort();
+    assert_eq!(all, ["1", "2", "3"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_transfers_never_share_a_target() {
+    let d = tempfile::tempdir().unwrap();
+    let to = d.path().join("to");
+    for x in ["web1", "web2", "to"] {
+        fs::create_dir(d.path().join(x)).unwrap()
+    }
+    let (a, b) = (d.path().join("web1/access.log"), d.path().join("web2/access.log"));
+    fs::write(&a, vec![b'A'; 6_000_000]).unwrap();
+    fs::write(&b, vec![b'B'; 5_000_000]).unwrap();
+    let q = queue();
+    q.configure(3, 8_000_000, true);
+    let to_dir = to.to_str().unwrap();
+    q.add("", "", vec![pick(&a, false)], to_dir, Rule::Ask).await.unwrap();
+    // The first one has not arrived, but it is known, so this asks
+    q.add("", "", vec![pick(&b, false)], to_dir, Rule::Ask).await.unwrap();
+    let id = *q.inner.lock().unwrap().items.last_key_value().unwrap().0;
+    assert_eq!(q.inner.lock().unwrap().items[&id].state, State::Asking);
+    q.resolve(&[id], Rule::Replace);
+    assert_eq!(q.inner.lock().unwrap().active.len(), 1);
+    assert!(settle(&q).await.values().all(|i| i.state == State::Done));
+    assert!(fs::read(to.join("access.log")).unwrap() == vec![b'B'; 5_000_000]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_source_that_changed_starts_over() {
+    let d = tempfile::tempdir().unwrap();
+    let to = d.path().join("to");
+    fs::create_dir(&to).unwrap();
+    let f = d.path().join("f");
+    fs::write(&f, vec![b'1'; 8 << 20]).unwrap();
+    fs::write(to.join("f"), vec![b'1'; 3 << 20]).unwrap();
+    let mut i = items(&f, &to).await.remove(0);
+    assert_eq!(decide(&mut i, Rule::Resume), State::Waiting);
+    let stop = CancellationToken::new();
+    let (s, first) = (stop.clone(), AtomicU64::new(u64::MAX));
+    let report = |n| {
+        first.fetch_min(n, Ordering::Relaxed);
+        if n >= 6 << 20 {
+            s.cancel()
+        }
+    };
+    let p = Progress { report: &report, stop, limit: None };
+    assert!(run(&Fs::Local, &Fs::Local, &mut i, &p, true, None).await.is_err());
+    assert_eq!(first.load(Ordering::Relaxed), 1 << 20); // the user's part was continued
+    fs::write(&f, vec![b'2'; 9 << 20]).unwrap();
+    run(&Fs::Local, &Fs::Local, &mut i, &Progress::silent(), true, None).await.unwrap();
+    assert!(fs::read(to.join("f")).unwrap() == vec![b'2'; 9 << 20]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_batch_tells_whether_everything_arrived() {
+    let d = tempfile::tempdir().unwrap();
+    let to = d.path().join("to");
+    fs::create_dir(&to).unwrap();
+    let (a, b) = (d.path().join("a"), d.path().join("b"));
+    fs::write(&a, "1").unwrap();
+    fs::write(&b, "1").unwrap();
+    let q = queue();
+    let add = async |f: &Path| {
+        let n = q.new_batch();
+        q.add_as("", "", vec![pick(f, false)], to.to_str().unwrap(), Rule::Replace, Action::Upload, n).await.unwrap();
+        n
+    };
+    let n = add(&a).await;
+    assert!(q.arrived(n).await);
+    q.pause(true);
+    let n = add(&b).await;
+    fs::remove_file(&b).unwrap();
+    q.pause(false);
+    assert!(!q.arrived(n).await);
+    // Taking it off the list does not make it arrive
+    let id = *q.inner.lock().unwrap().items.last_key_value().unwrap().0;
+    q.remove(&[id]).await;
+    assert!(!q.arrived(n).await);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn knows_one_file_under_two_paths() {
+    let d = tempfile::tempdir().unwrap();
+    let p = |s: &str| d.path().join(s).to_str().unwrap().to_string();
+    for x in ["real", "other"] {
+        fs::create_dir(p(x)).unwrap();
+        fs::write(p(&format!("{x}/f")), x).unwrap()
+    }
+    std::os::unix::fs::symlink(p("real"), p("link")).unwrap();
+    std::os::unix::fs::symlink(p("real/f"), p("g")).unwrap();
+    let (l, stop) = (Fs::Local, CancellationToken::new());
+    assert!(one_file(&l, &p("real/f"), &l, &p("link/f"), false, None, &stop).await.unwrap());
+    assert!(!one_file(&l, &p("real/f"), &l, &p("other/f"), false, None, &stop).await.unwrap());
+    assert!(one_file(&l, &p("real/f"), &l, &p("g"), false, Some(4), &stop).await.unwrap());
+    assert_eq!(fs::read_dir(p("real")).unwrap().count(), 1); // nothing is left behind
 }

@@ -67,22 +67,29 @@
       ))
     )
       return;
-    onclose();
-    transfer(
+    // The dialog is gone soon, so remember what it stood for
+    const [target, remove] = [to, gone.map(c => ({ path: c.target, name: c.name, dir: c.dir }))];
+    const [tab, path, count] = [to.tab, to.path, copies.length];
+    const added = transfer(
       from.tab,
       to.tab,
       copies.map(c => ({ path: c.source, name: c.name.split('/').pop()!, dir: c.dir, to: c.target_dir })),
       to.path,
       'replace'
     );
-    if (gone.length)
-      await to.run(t('Deleting...'), async () => {
-        await removeFrom(
-          to.tab,
-          gone.map(c => ({ path: c.target, name: c.name, dir: c.dir }))
-        );
-        await to.load(to.path);
-      });
+    onclose();
+    if (!remove.length) return;
+    // A file that was renamed is "new" and "extra". Its old copy may only go once the new one has arrived
+    const batch = await added;
+    if (count && (batch === undefined || !(await invoke<boolean>('transfer_wait', { batch }))))
+      return void ui.alert(
+        t('Nothing was deleted'),
+        t('Not every file arrived at the target. Compare the folders again when they have.')
+      );
+    await target.run(t('Deleting...'), async () => {
+      await removeFrom(tab, remove);
+      if (target.tab === tab && target.path === path) await target.load(path);
+    });
   }
   onMount(() => () => {
     if (job) invoke('cancel_job', { job });
@@ -95,6 +102,7 @@
       <label>
         {t('Direction')}<select
           bind:value={up}
+          disabled={!!job}
           onchange={() => {
             list = null;
           }}

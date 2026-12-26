@@ -172,10 +172,7 @@ export class Pane {
   }
   async newFile() {
     const name = await ui.prompt(t('Name of the new file'));
-    if (!name) return;
-    if (this.list.some(e => e.name === name)) return this.say(t('{0} already exists.', name), true);
-    const path = this.path + (this.tab || !this.path.includes('\\') ? '/' : '\\') + name;
-    await this.change(t('Creating...'), () => invoke('fs_write', { tab: this.tab, path, content: '' }));
+    if (name) await this.change(t('Creating...'), () => invoke('fs_create', { tab: this.tab, dir: this.path, name }));
   }
   async rename() {
     const x = this.sel[0];
