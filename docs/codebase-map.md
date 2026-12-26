@@ -37,6 +37,7 @@ Other places:
 | `src-tauri/tests` | Tests against servers, see [testing](development/testing/README.md) |
 | `e2e` | Tests that use the real app |
 | `scripts` | Check of the translations |
+| `packaging/msix` | Package for the Microsoft Store, see [release](development/release.md) |
 
 New to the code? Read `files.rs`, then `transfer.rs` with its tests, then the part `// ---- File ----` of `lib.rs`. That is
 where a mistake costs data.

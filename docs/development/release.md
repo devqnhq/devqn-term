@@ -21,3 +21,15 @@ Read this when a version is ready to be published. Only the owner pushes, tags a
 8. Download the installer from the release page, install it and look at the version in the title of the window.
 
 The version before stays on the release page, so users can go back.
+
+## Microsoft Store
+
+Pack the program from the published installer, not one built on your computer:
+
+```sh
+powershell -ExecutionPolicy Bypass -File packaging/msix/build.ps1 -Exe <devqn-term.exe> -Out DevQN-Term.msix
+```
+
+The Store signs the package. To try it before that, sign a copy with a test certificate for the same publisher, and
+remove the certificate afterwards. The Store version and the installer version share their sessions, and only one of
+them runs at a time.
