@@ -101,7 +101,7 @@ async fn stops_and_continues() {
     q.changes();
     let i = q.inner.lock().unwrap().items.values().next().unwrap().clone();
     assert!(i.state == State::Waiting && i.done > 4_000_000 && i.done < 20_000_000, "{i:?}");
-    assert!(!to.join("big.bin").exists() && to.join("big.bin.devqn.part").exists());
+    assert!(!to.join("big.bin").exists() && to.join(format!("big.bin.{}.devqn.part", i.id)).exists());
     q.configure(3, 0, true);
     q.pause(false);
     assert_eq!(settle(&q).await[&i.id].state, State::Done);
@@ -169,7 +169,7 @@ async fn never_continues_a_file_it_did_not_write() {
     fs::write(&f, &new).unwrap();
     let mut i = items(&f, &to).await.remove(0);
     // Something old lies where we are going to write
-    fs::write(part(&i.target), vec![7; 4 << 20]).unwrap();
+    fs::write(part(&i), vec![7; 4 << 20]).unwrap();
     // The first attempt breaks off before it has written anything
     let stop = CancellationToken::new();
     stop.cancel();
@@ -418,10 +418,16 @@ async fn a_download_never_replaces_what_came_since() {
     assert_eq!(fs::read_to_string(to.join("f (1)")).unwrap(), "mine");
 }
 
-async fn grown(p: &Path, n: u64) {
-    while fs::metadata(p).map_or(0, |m| m.len()) < n {
+/// Waits until the partial file of a download has `n` bytes.
+async fn grown(p: &Path, id: u64, n: u64) {
+    let p = format!("{}.{id}.devqn.part", p.display());
+    for _ in 0..1000 {
+        if fs::metadata(&p).is_ok_and(|m| m.len() >= n) {
+            return;
+        }
         tokio::time::sleep(Duration::from_millis(5)).await
     }
+    panic!("{p} does not grow")
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -463,8 +469,7 @@ async fn a_stopped_file_never_continues_in_the_data_of_another() {
     for (dir, n) in [(&one, 7 << 20), (&two, 4 << 20)] {
         q.add("", "", vec![pick(&dir.join("f"), false)], to.to_str().unwrap(), Rule::Ask).await.unwrap();
         let id = *q.inner.lock().unwrap().items.last_key_value().unwrap().0;
-        tokio::time::sleep(Duration::from_millis(100)).await; // the second one empties the partial file first
-        grown(&to.join("f.devqn.part"), n).await;
+        grown(&to.join("f"), id, n).await;
         q.stop(&[id]);
         settle(&q).await;
         ids.push(id);
@@ -485,9 +490,35 @@ async fn a_file_that_appears_during_a_download_is_kept() {
     let q = queue();
     q.configure(1, 4 << 20, true);
     q.add("", "", vec![pick(&f, false)], to.to_str().unwrap(), Rule::Ask).await.unwrap();
-    grown(&to.join("f.devqn.part"), 1).await;
+    let id = *q.inner.lock().unwrap().items.keys().next().unwrap();
+    grown(&to.join("f"), id, 1).await;
     fs::write(to.join("f"), "mine").unwrap();
     assert!(settle(&q).await.values().all(|i| i.state == State::Done));
     assert_eq!(fs::read_to_string(to.join("f")).unwrap(), "mine");
     assert_eq!(fs::metadata(to.join("f (1)")).unwrap().len(), 4 << 20);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn keeping_both_never_replaces_what_came_since() {
+    let d = tempfile::tempdir().unwrap();
+    let to = d.path().join("to");
+    fs::create_dir(&to).unwrap();
+    let f = d.path().join("f");
+    fs::write(&f, vec![b'1'; 4 << 20]).unwrap();
+    fs::write(to.join("f"), "before").unwrap();
+    let q = queue();
+    q.configure(1, 4 << 20, true);
+    q.add("", "", vec![pick(&f, false)], to.to_str().unwrap(), Rule::Rename).await.unwrap();
+    let id = *q.inner.lock().unwrap().items.keys().next().unwrap();
+    grown(&to.join("f (1)"), id, 1).await;
+    fs::write(to.join("f (1)"), "mine").unwrap();
+    // Stopping and starting must not forget it either
+    q.stop(&[id]);
+    settle(&q).await;
+    q.start(&[id]);
+    assert_eq!(settle(&q).await[&id].state, State::Done);
+    assert_eq!(fs::read_to_string(to.join("f")).unwrap(), "before");
+    assert_eq!(fs::read_to_string(to.join("f (1)")).unwrap(), "mine");
+    assert_eq!(fs::metadata(to.join("f (1) (1)")).unwrap().len(), 4 << 20);
+    assert_eq!(fs::read_dir(&to).unwrap().count(), 3); // no partial file is left
 }

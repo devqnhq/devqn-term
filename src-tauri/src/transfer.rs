@@ -84,6 +84,9 @@ pub struct Item {
     /// Nothing is in the way, or the user said what to do about it.
     #[serde(skip)]
     agreed: bool,
+    /// Nothing had this name when it was chosen, so whatever has it later is not ours to replace.
+    #[serde(skip)]
+    fresh: bool,
     /// An attempt has got as far as copying.
     #[serde(skip)]
     begun: bool,
@@ -164,11 +167,15 @@ impl Inner {
             self.changed.insert(id);
         }
     }
-    /// `id` is about to write to its target. What stopped transfers left there is not theirs any more, so they must
-    /// neither continue nor delete it.
+    /// `id` is about to upload to its target. What stopped uploads left there is not theirs any more, so they must not
+    /// continue it. Downloads have a partial file of their own.
     fn take_over(&mut self, id: u64) {
         let Some(spot) = self.items.get(&id).map(|i| i.spot.clone()) else { return };
-        for i in self.items.values_mut().filter(|i| i.id != id && i.spot == spot && i.state != State::Done) {
+        for i in self
+            .items
+            .values_mut()
+            .filter(|i| i.id != id && !i.to.is_empty() && i.spot == spot && i.state != State::Done)
+        {
             (i.resume, i.begun, i.adopted, i.foreign, i.kept) = (false, false, false, None, None);
             i.wrote = Default::default()
         }
@@ -468,6 +475,7 @@ impl Queue {
                 foreign: None,
                 wrote: Default::default(),
                 agreed: false,
+                fresh: false,
                 begun: false,
                 spot,
                 one_place: one,
@@ -477,8 +485,9 @@ impl Queue {
                 action,
                 then: State::Stopped,
             };
+            item.fresh = item.old.is_none();
             let state = if one && item.source == item.target {
-                item.rename = true;
+                (item.rename, item.agreed) = (true, true);
                 State::Waiting
             } else if old.is_some_and(|e| e.dir) {
                 item.error = t!("A folder with this name exists.");
@@ -617,7 +626,7 @@ impl Queue {
             let others = [&from, &to].iter().filter(|t| !t.is_empty()).map(|t| q.busy(t)).max().unwrap_or(0);
             let Some(i) = q.items.get_mut(&item.id) else { return };
             (i.target, i.size, i.modified, i.adopted) = (item.target, item.size, item.modified, item.adopted);
-            i.rename = item.rename;
+            (i.rename, i.fresh) = (item.rename, item.fresh);
             i.kept = item.kept;
             (i.resume, i.foreign, i.begun, i.wrote) = (item.resume, item.foreign, item.begun, item.wrote);
             i.done = moved;
@@ -677,9 +686,11 @@ impl Queue {
     /// Deletes the partial file of a download that will not continue.
     async fn clean(&self, item: &Item) {
         if item.to.is_empty() && item.state != State::Done {
-            let part = part(&item.target);
+            let part = part(item);
             if item.adopted {
-                let _ = tokio::fs::rename(&part, &item.target).await;
+                // The user's own partial file gets its name back, unless something else has it by now
+                let to = item.target.clone();
+                let _ = tokio::task::spawn_blocking(move || put(&part, &to)).await;
             } else {
                 let _ = tokio::fs::remove_file(&part).await;
             }
@@ -918,9 +929,27 @@ async fn one_file(
     }
     a.same(&x, b, &y, stop).await
 }
-fn part(target: &str) -> String {
-    // Not just ".part", or downloading "a" and "a.part" together would write to the same file
-    format!("{target}.devqn.part")
+fn part(i: &Item) -> String {
+    // The number keeps two downloads to one name apart, also when one of them was stopped
+    format!("{}.{}.devqn.part", i.target, i.id)
+}
+/// Gives a finished download its name, or the next free one. Never replaces anything.
+fn put(temp: &str, target: &str) -> std::io::Result<String> {
+    let (dir, name) = target.split_at(target.rfind(['/', '\\']).map_or(0, |n| n + 1));
+    let mut n = 0;
+    loop {
+        let t = if n == 0 { target.to_string() } else { format!("{dir}{}", numbered(name, n)) };
+        // Creating it takes the name at once. Asking first would leave a moment for someone else
+        match std::fs::File::create_new(&t).map(drop) {
+            Ok(()) => {
+                return std::fs::rename(temp, &t).map(|_| t.clone()).inspect_err(|_| {
+                    let _ = std::fs::remove_file(&t);
+                });
+            }
+            Err(_) if std::path::Path::new(&t).exists() => n += 1,
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 fn decide(i: &mut Item, rule: Rule) -> State {
@@ -981,19 +1010,20 @@ async fn run(
     claim: &(dyn Fn(&str) -> bool + Send + Sync),
 ) -> Result<()> {
     // Nothing was there when this was added, but another transfer may have taken the name since
-    if b.is_local() && i.old.is_none() && b.exists(&i.target).await? {
+    if b.is_local() && i.fresh && !i.begun && !i.adopted && b.exists(&i.target).await? {
         i.rename = true
     }
     if i.rename {
         i.target = free_name(b, &i.target, claim).await?;
-        i.rename = false;
+        (i.rename, i.fresh) = (false, true);
     }
     let now = a.stat(&i.source).await?.ok_or_else(|| anyhow!(t!("{0} no longer exists.", i.source)))?;
     let same = now.size == i.size && (now.modified == 0 || i.modified == 0 || now.modified == i.modified);
     // Downloads get a temporary name, so an unfinished file is never mistaken for a complete one
-    let temp = if b.is_local() { part(&i.target) } else { i.target.clone() };
-    if i.adopted && b.is_local() && b.exists(&i.target).await? {
-        b.rename(&i.target, &temp).await?
+    let temp = if b.is_local() { part(i) } else { i.target.clone() };
+    if i.adopted && b.is_local() && !i.fresh && b.exists(&i.target).await? {
+        b.rename(&i.target, &temp).await?;
+        i.fresh = true
     }
     // The user's own partial file may be continued once. After that, a source that changed starts over
     let ours = i.resume && if i.begun { same } else { i.adopted };
@@ -1056,11 +1086,13 @@ async fn run(
     }
     let dated = keep_time && i.modified > 0 && b.set_modified(&temp, i.modified).await.is_ok();
     if temp != i.target {
-        // Something may have been saved under this name while the download ran
-        if i.old.is_none() && b.exists(&i.target).await? {
-            i.target = free_name(b, &i.target, claim).await?
+        if i.fresh {
+            // In one piece, so that stopping cannot come in between
+            let (from, to) = (temp.clone(), i.target.clone());
+            i.target = tokio::task::spawn_blocking(move || put(&from, &to)).await??
+        } else {
+            b.rename(&temp, &i.target).await?
         }
-        b.rename(&temp, &i.target).await?
     }
     if let (Some((h, _)), Some(m)) = (keep, i.kept) {
         // Some servers tell no times, so remember the content to recognise it later
