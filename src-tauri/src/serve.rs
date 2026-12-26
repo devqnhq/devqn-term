@@ -559,11 +559,12 @@ async fn ftp(s: TcpStream, who: SocketAddr, share: Arc<Share>) -> Result<()> {
                     say!("550 Not found");
                     continue;
                 };
+                let new = cmd == "STOR" && !path.exists();
                 // Opened first, so problems are reported before the data connection
                 let file = match cmd.as_str() {
                     "RETR" => File::open(&path).await.ok().filter(|_| path.is_file()),
-                    "STOR" if skip == 0 => File::create(&path).await.ok(),
-                    "STOR" => File::options().write(true).open(&path).await.ok(),
+                    // Emptied only once the client is there with the new content
+                    "STOR" => File::options().write(true).create(skip == 0).truncate(false).open(&path).await.ok(),
                     "APPE" => File::options().append(true).create(true).open(&path).await.ok(),
                     _ => None,
                 };
@@ -574,11 +575,18 @@ async fn ftp(s: TcpStream, who: SocketAddr, share: Arc<Share>) -> Result<()> {
                 say!("150 Here it comes");
                 let peer = timeout(Duration::from_secs(20), l.accept()).await;
                 // Only the client that asked may take the data
-                let Ok(Ok((mut d, other))) = peer else {
+                let mine = matches!(&peer, Ok(Ok((_, other))) if other.ip() == who.ip());
+                if !mine && new {
+                    drop(file);
+                    let _ = fs::remove_file(&path).await;
+                    say!("425 No data connection");
+                    continue;
+                }
+                let Ok(Ok((mut d, _))) = peer else {
                     say!("425 No data connection");
                     continue;
                 };
-                if other.ip() != who.ip() {
+                if !mine {
                     say!("425 Wrong client");
                     continue;
                 }
@@ -590,8 +598,19 @@ async fn ftp(s: TcpStream, who: SocketAddr, share: Arc<Share>) -> Result<()> {
                         if cmd == "RETR" {
                             tokio::io::copy(&mut f, &mut d).await?;
                         } else {
+                            // The old content goes when the new one arrives, or when the client ends without any
+                            let mut first = vec![0; 16 * 1024];
+                            let n = d.read(&mut first).await?;
+                            if cmd == "STOR" && skip == 0 {
+                                f.set_len(0).await?
+                            }
+                            f.write_all(&first[..n]).await?;
                             tokio::io::copy(&mut d, &mut f).await?;
                             f.flush().await?;
+                            if cmd == "STOR" {
+                                let end = f.stream_position().await?;
+                                f.set_len(end).await?
+                            }
                         }
                     } else {
                         let mut t = String::new();
@@ -672,6 +691,43 @@ mod tests {
             std::os::unix::fs::symlink(d.path().join("new"), root.join("dangling")).unwrap();
             assert_eq!((s.find("/out"), s.find("/dangling")), (None, None));
         }
+    }
+    #[cfg(target_os = "linux")]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_upload_that_never_comes_leaves_the_old_file() {
+        use tokio::net::TcpSocket;
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("a"), "precious").unwrap();
+        let share = Share::new(d.path(), true, String::new(), |_| {}).unwrap();
+        let stop = CancellationToken::new();
+        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        start("ftp", free, share, stop.clone()).await.unwrap();
+        let mut s = TcpStream::connect(("127.0.0.1", free)).await.unwrap();
+        async fn say(s: &mut TcpStream, line: &str) -> String {
+            s.write_all(format!("{line}\r\n").as_bytes()).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let mut b = vec![0; 4096];
+            let n = s.read(&mut b).await.unwrap();
+            String::from_utf8_lossy(&b[..n]).into_owned()
+        }
+        say(&mut s, "USER x").await;
+        say(&mut s, "PASS x").await;
+        for (file, from, want) in
+            [("a", 2, Some("precious")), ("new", 2, None), ("a", 1, Some("2")), ("new", 1, Some("2"))]
+        {
+            let r = say(&mut s, "EPSV").await;
+            let port = r.split('|').nth(3).unwrap().parse().unwrap();
+            // Somebody else takes the data connection, or the client itself
+            let c = TcpSocket::new_v4().unwrap();
+            c.bind(std::net::SocketAddr::from(([127, 0, 0, from], 0))).unwrap();
+            let mut c = c.connect(std::net::SocketAddr::from(([127, 0, 0, 1], port))).await.unwrap();
+            c.write_all(b"2").await.unwrap();
+            drop(c);
+            let r = say(&mut s, &format!("STOR {file}")).await;
+            assert_eq!(r.contains("226"), from == 1, "{r}");
+            assert_eq!(std::fs::read_to_string(d.path().join(file)).ok().as_deref(), want);
+        }
+        stop.cancel();
     }
     #[test]
     fn ranges() {
