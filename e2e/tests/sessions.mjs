@@ -25,7 +25,8 @@ export default (feature, ctx) => {
   feature(A, 'a wrong password is asked for again', async ({ app }) => {
     await session(app, { name: 'wrong', port: 2299, user: 'tester', password: 'nope' }, 'Save and connect');
     await app.until(
-      () => app.js(`return !!field('') && !!top().querySelector('input[type=password]')`),
+      // The session form has a password too, and stays open until the keychain has answered
+      () => app.js(`return !!field('Save in the system keychain') && !!top().querySelector('input[type=password]')`),
       'the question'
     );
     await app.js(
