@@ -119,6 +119,11 @@ pub fn set_master(password: &str, ids: &[String]) -> Result<(), String> {
             ids.iter().filter_map(|i| Some((i, get(i)?))).try_for_each(|(i, p)| set(i, &p))
         }
         (Some(_), true) => {
+            // Without the key these would be lost for good
+            let bad = ids.iter().filter(|i| has(i) && get(i).is_none()).count();
+            if bad > 0 {
+                return Err(t!("{0} saved passwords cannot be read, so the master password was kept.", bad));
+            }
             for (i, p) in ids.iter().filter_map(|i| Some((i, get(i)?))) {
                 store(i, &p)?
             }
