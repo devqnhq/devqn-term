@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.10.1
+
+Fixes for cases where a file could be lost or damaged:
+
+- Two transfers to the same file no longer run at the same time, which mixed them. The second one asks and waits
+- Copying a file onto itself through two sessions of the same server no longer empties it
+- A source that cannot be read, such as a file locked by another program, leaves the target as it was
+- Trying a failed transfer again never continues a file that is not ours, or a source that changed meanwhile
+- Synchronizing with "also delete" deletes only after every file has arrived. What has the name of a link at the source
+  is kept, a list that can only be read in part is an error, and the direction cannot change while comparing
+- FTP servers often hide files such as `.htaccess`. The app now asks before replacing them, and undo and
+  synchronizing no longer take them for missing
+- Windows servers do not tell "A.txt" from "a.txt". Uploads ask before replacing such a file, and two new files with
+  such names both arrive, one as "a (2).txt". The same goes for downloads to Windows
+- New file and rename never replace an existing file, also when the list on screen is old
+- Starting the app twice shows the window that is open. Two windows could overwrite each other's sessions and history
+- Clearing the history while files are on their way no longer breaks the rest of them
+- The built-in FTP server keeps the old file when the connection for the new one never comes
+- Text typed into the comparison window while it saves counts as unsaved
+- Removing the master password stops if some passwords cannot be read, instead of losing them
+
+Terminal:
+
+- The right mouse button works like in Windows Terminal: with a selection it only copies, without one it pastes
+- Ctrl+C copies if something is selected, and interrupts otherwise
+
+Security and others:
+
+- More kinds of server files that would run as a program are not opened directly, such as Python scripts and installers
+- The certificate of an RDP server behind a jump host is remembered by the address of that server and of the jump host,
+  so a change is noticed. You will be asked about it once more
+- Closing a serial tab frees the port
+
 ## 1.10.0
 
 - Undo for servers: what you replace, edit, rename or delete over SFTP or FTP is kept, and a whole upload goes back with
