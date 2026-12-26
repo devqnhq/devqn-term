@@ -55,9 +55,7 @@ jobs:
         env: { DQT_SSH: 'tester:test123@127.0.0.1:2299', DQT_FTP: 'tester:test123@127.0.0.1:2121', DQT_CASELESS: 'u:p@127.0.0.1:2122' }
       # After the tests above: cargo test replaces the program
       - run: npx tauri build --debug --no-bundle
-      # Does not stop a release yet, until it has proven itself on these machines
       - run: sudo env "PATH=$PATH" e2e/run.sh
-        continue-on-error: true
   windows:
     runs-on: windows-latest
     timeout-minutes: 60
