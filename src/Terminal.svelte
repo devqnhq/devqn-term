@@ -123,6 +123,11 @@
     const s = term.getSelection();
     if (s) writeText(s);
   };
+  /** Copies and drops the selection, so that the next right-click pastes and the next Ctrl+C interrupts. */
+  const take = () => {
+    copy();
+    term.clearSelection();
+  };
   /** Everything in the scrollback as plain text. */
   async function saveOutput() {
     const path = await saveFile({ defaultPath: `${tab.node.Name.replace(/[^\p{L}\p{N}._ -]/gu, '_')}.txt` });
@@ -166,6 +171,8 @@
     };
     const mod = (e.ctrlKey && e.shiftKey) || e.metaKey;
     if (mod && e.code === 'KeyC') return hit(copy);
+    // Like Windows Terminal: with a selection it copies, without one it interrupts
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === 'KeyC' && term.hasSelection()) return hit(take);
     if ((mod && e.code === 'KeyV') || (e.shiftKey && !e.ctrlKey && e.code === 'Insert')) return hit(paste);
     if (mod && e.code === 'KeyF') return hit(find);
     if (e.ctrlKey && e.code === 'Tab') return hit(() => cycle(e.shiftKey ? -1 : 1));
@@ -284,8 +291,9 @@
       onmouseup={() => settings.copyOnSelect && copy()}
       oncontextmenu={e => {
         e.preventDefault();
-        if (settings.rightClickPaste && !e.ctrlKey && !e.shiftKey) paste();
-        else openMenu(e);
+        if (!settings.rightClickPaste || e.ctrlKey || e.shiftKey) openMenu(e);
+        else if (term.hasSelection()) take();
+        else paste();
       }}
       onwheelcapture={e => {
         if (e.ctrlKey) {

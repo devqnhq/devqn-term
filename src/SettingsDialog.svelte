@@ -137,7 +137,10 @@
       </label>
     </div>
     {@render check(t('Copy when text is selected'), 'copyOnSelect')}
-    {@render check(t('Paste with the right mouse button (Ctrl+right-click opens the menu)'), 'rightClickPaste')}
+    {@render check(
+      t('Right mouse button copies the selection, or pastes without one (Ctrl+right-click opens the menu)'),
+      'rightClickPaste'
+    )}
     {@render check(t('Ask before pasting several lines'), 'confirmPaste')}
     {@render check(t('Color errors and addresses'), 'highlight')}
     {@render check(t('Reopen the tabs from last time'), 'restoreTabs')}
