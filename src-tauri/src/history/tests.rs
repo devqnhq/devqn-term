@@ -29,7 +29,8 @@ impl World {
     fn read(&self, name: &str) -> Option<String> {
         fs::read_to_string(self.p(name)).ok()
     }
-    async fn upload(&self, names: &[(&str, bool)]) -> Set {
+    /// `count` is how many items the set gets. They are recorded one by one, so a set can look finished too early.
+    async fn upload(&self, names: &[(&str, bool)], count: usize) -> Set {
         let picks = names
             .iter()
             .map(|(n, dir)| Pick { path: self.p(&format!("here/{n}")), name: n.to_string(), dir: *dir, to: None })
@@ -38,7 +39,7 @@ impl World {
         for _ in 0..500 {
             tokio::time::sleep(Duration::from_millis(10)).await;
             let s = self.h.sets().into_iter().next();
-            if let Some(s) = s.filter(|s| s.items.iter().all(|i| i.after.is_some())) {
+            if let Some(s) = s.filter(|s| s.items.len() == count && s.items.iter().all(|i| i.after.is_some())) {
                 tokio::time::sleep(Duration::from_millis(30)).await;
                 return s;
             }
@@ -60,7 +61,7 @@ async fn an_upload_is_undone_and_done_again() {
     w.write("here/a/more.txt", "more");
     fs::create_dir(w.p("here/a/sub")).unwrap();
     w.write("here/a/sub/x.txt", "x");
-    let s = w.upload(&[("a", true)]).await;
+    let s = w.upload(&[("a", true)], 4).await;
     assert_eq!(w.read("server/a/old.txt").unwrap(), "new content");
     assert_eq!(s.items.len(), 4); // three files and the folder
 
@@ -88,7 +89,7 @@ async fn the_work_of_others_is_never_overwritten() {
     w.write("server/2.txt", "two");
     w.write("here/1.txt", "ONE!");
     w.write("here/2.txt", "TWO!");
-    let s = w.upload(&[("1.txt", false), ("2.txt", false)]).await;
+    let s = w.upload(&[("1.txt", false), ("2.txt", false)], 2).await;
     let first = s.items.iter().position(|i| i.path.ends_with("1.txt")).unwrap();
     w.write("server/1.txt", "a colleague"); // another size
     assert_eq!(w.h.check(s.head.id, &Fs::Local).await.unwrap()[first], Check::Changed);
@@ -108,7 +109,7 @@ async fn same_size_and_no_times_still_shows_a_change() {
     let w = World::new();
     w.write("server/1.txt", "one");
     w.write("here/1.txt", "ONE");
-    let s = w.upload(&[("1.txt", false)]).await;
+    let s = w.upload(&[("1.txt", false)], 1).await;
     // Like FTP, which often tells no time
     let mut i = w.h.inner.lock().unwrap();
     if let Some(Some(a)) = &mut i.sets.get_mut(&s.head.id).unwrap().items[0].after {
