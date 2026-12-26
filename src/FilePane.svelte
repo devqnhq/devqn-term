@@ -94,7 +94,9 @@
   const f4Outside = $derived(!!settings.editor);
   async function openLocal(x: Entry) {
     if (
-      /\.(exe|com|bat|cmd|scr|msi|lnk|js|vbs|ps1|reg|jar|hta)$/i.test(x.name) &&
+      /\.(exe|com|bat|cmd|scr|pif|msi|msix|appx|msc|cpl|lnk|url|js|jse|vbs|vbe|wsf|ps1|reg|jar|hta|chm|py|pyw|sh)$/i.test(
+        x.name
+      ) &&
       !(await ui.confirm(t('Run this program?'), x.path, t('Run')))
     )
       return;
@@ -121,6 +123,8 @@
       anchor = x.path;
     }
     pane.cursor = x.path;
+    // The row itself can go, for example when it is deleted, and the keyboard would go with it
+    if (document.activeElement !== rows) rows.focus({ preventScroll: true });
   }
   let anchor = '';
   function step(e: KeyboardEvent, to: (i: number, n: number) => number) {
@@ -444,6 +448,7 @@
           oncontextmenu={() => {
             if (!pane.picked.has(x.path)) pane.picked = new Set([x.path]);
             pane.cursor = x.path;
+            rows.focus({ preventScroll: true });
           }}
         >
           <span class="c name">

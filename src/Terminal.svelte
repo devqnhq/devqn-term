@@ -14,7 +14,7 @@
   import Files from './Files.svelte';
   import Icon from './Icon.svelte';
   import Monitor from './Monitor.svelte';
-  import { address, app, chain, cycle, drag, saveSettings, settings, toast, type, ui, withUser } from './state.svelte';
+  import { address, app, chain, drag, saveSettings, settings, toast, type, ui, withUser } from './state.svelte';
   import { t } from './i18n.svelte';
   import { highlighter } from './highlight';
   import { themes } from './themes';
@@ -175,7 +175,8 @@
     if (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === 'KeyC' && term.hasSelection()) return hit(take);
     if ((mod && e.code === 'KeyV') || (e.shiftKey && !e.ctrlKey && e.code === 'Insert')) return hit(paste);
     if (mod && e.code === 'KeyF') return hit(find);
-    if (e.ctrlKey && e.code === 'Tab') return hit(() => cycle(e.shiftKey ? -1 : 1));
+    // The window changes the tab. Doing it here as well skipped one
+    if (e.ctrlKey && e.code === 'Tab') return false;
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.code === 'Digit0') return hit(() => zoom(0));
     // Leave the app shortcuts to the window
     return !(mod && ['KeyN', 'KeyP', 'KeyW', 'KeyT'].includes(e.code)) && e.key !== 'F11';
