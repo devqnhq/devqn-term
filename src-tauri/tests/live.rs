@@ -755,3 +755,26 @@ async fn a_paused_upload_continues() {
     assert_eq!(s.list(&dir).await.unwrap().len(), 2);
     s.remove(&dir, true).await.unwrap();
 }
+
+/// An empty file is a transfer without data, which some servers answer in another order.
+#[tokio::test(flavor = "multi_thread")]
+async fn ftp_empty_files() {
+    let Some((user, password, host, port)) = parse("DQT_FTP") else { return };
+    let d = tempfile::tempdir().unwrap();
+    let l = devqn_term::ftp::Login { host, port, user, password, tls: false, via: None };
+    let trust = Arc::new(TrustStore::new(d.path()));
+    let ftp = devqn_term::ftp::Ftp::open(l, trust, asker(None, true, Arc::default())).await.unwrap();
+    let f = files::Fs::Ftp(Arc::new(tokio::sync::Mutex::new(ftp)));
+    let dir = files::join(&f.real(".").await.unwrap(), "empty");
+    let _ = f.remove(&dir, true).await;
+    f.mkdir(&dir).await.unwrap();
+    for i in 0..15 {
+        let p = files::join(&dir, &format!("{i}"));
+        tokio::time::timeout(Duration::from_secs(8), f.create(&p)).await.expect(&format!("hangs at {i}")).unwrap();
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(8), f.read_bytes(&p, 10)).await.expect("read hangs").unwrap(),
+            b""
+        );
+    }
+    f.remove(&dir, true).await.unwrap();
+}

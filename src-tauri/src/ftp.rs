@@ -9,7 +9,10 @@ use anyhow::{Context, Result, anyhow, bail};
 use russh::client::Handle;
 use std::{
     str::FromStr,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU32, Ordering},
+    },
     time::{Duration, UNIX_EPOCH},
 };
 use suppaftp::{
@@ -48,8 +51,11 @@ pub struct Ftp {
     used: Option<Instant>,
     /// The server speaks TLS from the first byte instead of greeting, as on port 990.
     implicit: bool,
+    talk: Arc<Talk>,
     /// The last list had lines that could not be understood.
     pub unread: bool,
+    /// The last list was empty, but the server never confirmed that.
+    doubt: bool,
 }
 
 /// How to ask for a listing, and who opens the data connection.
@@ -120,10 +126,68 @@ async fn dropped(data: &Data) {
         return sleep(Duration::from_millis(400) + took * 4).await;
     }
 }
+/// What a transfer and its data connection know of each other.
+#[derive(Default)]
+struct Talk {
+    /// When the server said that the transfer starts.
+    begun: Mutex<Option<Instant>>,
+    /// Data goes to the server. Then it is not up to us to end the connection.
+    upload: AtomicBool,
+    /// Waiting for data was given up, so an empty result may not be the truth.
+    gave_up: AtomicBool,
+    /// Doubled with every try that was given up, for servers that are just slow.
+    patience: AtomicU32,
+}
+impl Talk {
+    fn reset(&self, upload: bool) {
+        *self.begun.lock().unwrap() = None;
+        self.upload.store(upload, Ordering::SeqCst);
+        self.gave_up.store(false, Ordering::SeqCst);
+        self.patience.store(1, Ordering::SeqCst);
+    }
+    /// Whether the last try was given up. The next one waits longer.
+    fn gave_up(&self) -> bool {
+        let r = self.gave_up.swap(false, Ordering::SeqCst);
+        if r {
+            self.patience.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| Some((n * 2).min(16))).ok();
+        }
+        r
+    }
+}
+/// Ends when nothing more can come over a data connection that was opened again. The server may have sent an empty file
+/// or folder over the first one, and still have its port open: then this connection is one that it never asked for.
+async fn over(commands: Option<&socket2::Socket>, talk: &Talk, took: Duration) {
+    if talk.upload.load(Ordering::SeqCst) {
+        return std::future::pending().await;
+    }
+    let (from, mut unread) = (Instant::now(), 0);
+    loop {
+        sleep(Duration::from_millis(100)).await;
+        let times = talk.patience.load(Ordering::SeqCst);
+        // While data is awaited, an answer that lies around can only say that the transfer is complete
+        let answer = commands.is_some_and(|c| matches!(c.peek(&mut [std::mem::MaybeUninit::uninit()]), Ok(1..)));
+        unread = if answer { unread + 1 } else { 0 };
+        let (since, wait) = match *talk.begun.lock().unwrap() {
+            Some(t) => (t.max(from), Duration::from_millis(600)),
+            None => (from, Duration::from_secs(3)),
+        };
+        if unread >= 6 * times || since.elapsed() > (wait + took * 4) * times {
+            talk.gave_up.store(true, Ordering::SeqCst);
+            return;
+        }
+    }
+}
 /// A data connection that is opened again, to the same port, each time the server closes it unused. This saves signing
 /// in again, which would fill up the connections that the server allows.
-async fn stubborn(host: String, port: u16) -> Result<TcpStream> {
+async fn stubborn(
+    host: String,
+    port: u16,
+    commands: Option<Arc<socket2::Socket>>,
+    talk: Arc<Talk>,
+) -> Result<TcpStream> {
+    let begin = Instant::now();
     let mut far = crate::ssh::dial(&host, port).await?;
+    let took = begin.elapsed();
     let gate = TcpListener::bind(("127.0.0.1", 0)).await?;
     let near = TcpStream::connect(gate.local_addr()?).await?;
     let me = near.local_addr()?;
@@ -135,15 +199,17 @@ async fn stubborn(host: String, port: u16) -> Result<TcpStream> {
         }
     };
     tokio::spawn(async move {
-        for _ in 0..TRIES * 2 {
+        for n in 0..TRIES * 2 {
             let (mut one, mut two) = ([0], [0]);
             tokio::select! {
                 r = far.peek(&mut one) => if matches!(r, Ok(1..)) { break },
                 // Also when the transfer was given up
                 _ = inner.peek(&mut two) => break,
+                // The file was empty, and this connection is one that the server never asked for
+                _ = over(commands.as_deref(), &talk, took), if n > 0 => return,
             }
             sleep(Duration::from_millis(20)).await;
-            // An empty file ends the same way, but then the port is closed and this fails at once
+            // An empty file ends the same way. Most servers close the port then, and this fails at once
             match timeout(Duration::from_secs(4), TcpStream::connect((host.as_str(), port))).await {
                 Ok(Ok(s)) => far = s,
                 _ => return,
@@ -155,7 +221,8 @@ async fn stubborn(host: String, port: u16) -> Result<TcpStream> {
 }
 
 /// Runs a command that opens a data connection.
-async fn start<T>(data: &Data, f: impl Future<Output = Result<T, FtpError>>) -> Result<T, FtpError> {
+async fn start<T>(data: &Data, talk: &Talk, f: impl Future<Output = Result<T, FtpError>>) -> Result<T, FtpError> {
+    *talk.begun.lock().unwrap() = None;
     *data.lock().unwrap() = None;
     let r = tokio::select! {
         r = f => r,
@@ -164,6 +231,7 @@ async fn start<T>(data: &Data, f: impl Future<Output = Result<T, FtpError>>) -> 
         }
     };
     *data.lock().unwrap() = None;
+    *talk.begun.lock().unwrap() = r.is_ok().then(Instant::now);
     r
 }
 
@@ -239,6 +307,8 @@ impl Ftp {
             used: None,
             implicit: false,
             unread: false,
+            doubt: false,
+            talk: Default::default(),
         };
         f.implicit = f.login.port == 990;
         f.connect().await?;
@@ -281,6 +351,8 @@ impl Ftp {
                 bail!(t!("This port belongs to an SSH server, not FTP. Change the type of the session to SFTP."))
             }
         }
+        // It goes together with the connection, because the function that opens data connections keeps it
+        let commands = socket2::SockRef::from(&tcp).try_clone().ok().map(Arc::new);
         let implicit = self.implicit;
         let c = if implicit || l.tls {
             let (trust, ask, who) = (self.trust.clone(), self.ask.clone(), format!("ftp {}:{}", l.host, l.port));
@@ -315,13 +387,13 @@ impl Ftp {
         };
         // A closed port must not hang the transfer
         // Servers behind NAT announce their private address; the data port is always on the host we already reached
-        let data = self.data.clone();
+        let (data, talk) = (self.data.clone(), self.talk.clone());
         let mut c = c.passive_stream_builder(move |to| {
-            let (l, data) = (l.clone(), data.clone());
+            let (l, data, commands, talk) = (l.clone(), data.clone(), commands.clone(), talk.clone());
             Box::pin(async move {
                 let new = tokio::spawn(async move {
                     if l.via.is_none() {
-                        stubborn(l.host, to.port()).await
+                        stubborn(l.host, to.port(), commands, talk).await
                     } else {
                         socket_via(l.via.as_deref(), &l.host, to.port()).await
                     }
@@ -379,8 +451,19 @@ impl Ftp {
 
     async fn lines(&mut self, dir: &str) -> Result<Vec<String>> {
         let mut luck = Luck::new();
+        self.talk.reset(false);
+        self.doubt = false;
+        let mut empty = 0;
         loop {
             match self.lines_once(dir).await {
+                // Nothing came, but we did not wait for ever. The list may just be late, so look again, for longer
+                Ok(l) if l.is_empty() && self.talk.gave_up() => {
+                    empty += 1;
+                    if empty == 3 {
+                        self.doubt = true;
+                        return Ok(l);
+                    }
+                }
                 Err(e) if e.is::<Crossed>() && luck.again().await => {
                     if luck.renew() {
                         self.conn = None
@@ -388,12 +471,13 @@ impl Ftp {
                 }
                 r => return r,
             }
+            self.talk.gave_up();
         }
     }
     async fn lines_once(&mut self, dir: &str) -> Result<Vec<String>> {
         let mlsd = self.way.1;
         self.live().await?;
-        let data = self.data.clone();
+        let (data, talk) = (self.data.clone(), self.talk.clone());
         let c = self.conn.as_mut().context(t!("not connected"))?;
         if let Err(e) = c.cwd(dir).await {
             let why = t!("Cannot open {0}: {1}", dir, said(&e));
@@ -403,8 +487,11 @@ impl Ftp {
             }
             bail!(why)
         }
-        let r =
-            timeout(WAIT * 5, start(&data, async { if mlsd { c.mlsd(None).await } else { c.list(None).await } })).await;
+        let r = timeout(
+            WAIT * 5,
+            start(&data, &talk, async { if mlsd { c.mlsd(None).await } else { c.list(None).await } }),
+        )
+        .await;
         let e = match r {
             Ok(Ok(l)) => return Ok(l),
             Ok(Err(e)) if crossed(&e) => {
@@ -457,7 +544,7 @@ impl Ftp {
             .filter(|l| !l.trim().is_empty() && !l.starts_with("total "))
             .map(|l| if mlsd { ListParser::parse_mlsd(l).ok() } else { File::from_str(l).ok() })
             .collect();
-        self.unread = parsed.iter().any(Option::is_none);
+        self.unread = self.doubt || parsed.iter().any(Option::is_none);
         Ok(parsed
             .into_iter()
             .flatten()
@@ -502,6 +589,8 @@ impl Ftp {
             used: None,
             implicit: self.implicit,
             unread: false,
+            doubt: false,
+            talk: Default::default(),
         };
         f.live().await?;
         Ok(f)
@@ -515,6 +604,7 @@ impl Ftp {
         p: &Progress<'_>,
     ) -> Result<()> {
         safe(path)?;
+        self.talk.reset(false);
         let mut luck = Luck::new();
         loop {
             self.live().await?;
@@ -523,7 +613,7 @@ impl Ftp {
             if offset > 0 {
                 c.resume_transfer(offset as usize).await?;
             }
-            let mut s = match start(&self.data, c.retr_as_stream(path)).await {
+            let mut s = match start(&self.data, &self.talk, c.retr_as_stream(path)).await {
                 Ok(s) => s,
                 Err(e) => {
                     let why = t!("Cannot read {0}: {1}", path, said(&e));
@@ -548,9 +638,19 @@ impl Ftp {
             match r {
                 Ok(()) => {
                     self.conn = Some(c);
+                    // Nothing came. Better ask than take a file for empty whose content got lost on the way
+                    let gave_up = self.talk.gave_up();
+                    if moved.into_inner() == 0 && self.size(path).await?.map_or(gave_up, |n| n > 0) {
+                        if luck.again().await {
+                            continue;
+                        }
+                        return Err(Crossed(t!("The server closed the data connection: {0}", path)).into());
+                    }
                     return Ok(());
                 }
-                Err(e) if e.is::<Crossed>() && moved.into_inner() == offset && luck.again().await => {}
+                Err(e) if e.is::<Crossed>() && moved.into_inner() == offset && luck.again().await => {
+                    self.talk.gave_up();
+                }
                 Err(e) => return Err(e),
             }
         }
@@ -578,6 +678,7 @@ impl Ftp {
         p: &Progress<'_>,
     ) -> Result<()> {
         safe(path)?;
+        self.talk.reset(true);
         let mut luck = Luck::new();
         loop {
             self.live().await?;
@@ -585,7 +686,7 @@ impl Ftp {
             if offset > 0 {
                 c.resume_transfer(offset as usize).await?;
             }
-            let mut s = match start(&self.data, c.put_with_stream(path)).await {
+            let mut s = match start(&self.data, &self.talk, c.put_with_stream(path)).await {
                 Ok(s) => s,
                 Err(e) => {
                     let why = t!("Cannot write {0}: {1}", path, said(&e));
