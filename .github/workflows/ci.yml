@@ -41,7 +41,7 @@ jobs:
       - run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libudev-dev libasound2-dev libxdo-dev libssl-dev \
-            webkit2gtk-driver xvfb dbus-x11 gnome-keyring xclip x11-utils x11-apps xterm openssh-server pure-ftpd \
+            webkitgtk-webdriver xvfb dbus-x11 gnome-keyring xclip x11-utils x11-apps xterm openssh-server pure-ftpd \
             tigervnc-standalone-server tigervnc-tools xrdp xorgxrdp tftp-hpa iputils-ping traceroute python3-pyftpdlib
           sudo systemctl stop ssh ssh.socket pure-ftpd xrdp xrdp-sesman || true
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2

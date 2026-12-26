@@ -6,9 +6,10 @@ server, the text in the terminal, the clipboard. A new feature needs a test here
 With Docker, `e2e/docker.sh` does everything below in a container.
 
 The tests run on Linux, as root, on a computer made for testing: `servers.sh` adds a user with a known password.
+The names below are those of Ubuntu 26.04. Before that, and on Debian 13, `webkitgtk-webdriver` is `webkit2gtk-driver`.
 
 ```sh
-sudo apt-get install -y webkit2gtk-driver xvfb dbus-x11 gnome-keyring xclip x11-utils x11-apps xterm openssh-server \
+sudo apt-get install -y webkitgtk-webdriver xvfb dbus-x11 gnome-keyring xclip x11-utils x11-apps xterm openssh-server \
   pure-ftpd tigervnc-standalone-server tigervnc-tools xrdp xorgxrdp tftp-hpa iputils-ping traceroute python3-pyftpdlib
 npm ci && npx tauri build --debug --no-bundle
 sudo e2e/servers.sh
