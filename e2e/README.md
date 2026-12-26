@@ -3,6 +3,8 @@
 They start the real app, use every feature the way a person does, and look at the result where it counts: the file on the
 server, the text in the terminal, the clipboard. A new feature needs a test here. A bug gets one that fails first.
 
+With Docker, `e2e/docker.sh` does everything below in a container.
+
 The tests run on Linux, as root, on a computer made for testing: `servers.sh` adds a user with a known password.
 
 ```sh
