@@ -326,6 +326,33 @@ async fn knows_one_file_under_two_paths() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_download_over_an_existing_file_asks_like_an_upload() {
+    let d = tempfile::tempdir().unwrap();
+    let to = d.path().join("to");
+    fs::create_dir(&to).unwrap();
+    let f = d.path().join("f");
+    fs::write(&f, "new").unwrap();
+    // This computer plays the server
+    let q = Queue::new(Arc::new(|_| Box::pin(async { Some(Fs::Local) })));
+    for (from, target) in [("s", ""), ("", "s")] {
+        for (rule, want, copy) in
+            [(Rule::Skip, "old", false), (Rule::Rename, "old", true), (Rule::Replace, "new", false)]
+        {
+            fs::write(to.join("f"), "old").unwrap();
+            let _ = fs::remove_file(to.join("f (1)"));
+            q.add(from, target, vec![pick(&f, false)], to.to_str().unwrap(), Rule::Ask).await.unwrap();
+            let id = *q.inner.lock().unwrap().items.last_key_value().unwrap().0;
+            assert_eq!(settle(&q).await[&id].state, State::Asking);
+            assert_eq!(fs::read_to_string(to.join("f")).unwrap(), "old");
+            q.resolve(&[id], rule);
+            settle(&q).await;
+            assert_eq!(fs::read_to_string(to.join("f")).unwrap(), want, "{rule:?}");
+            assert_eq!(to.join("f (1)").exists(), copy, "{rule:?}");
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_new_number_is_not_one_that_is_on_its_way() {
     let d = tempfile::tempdir().unwrap();
     let (src, to) = (d.path().join("src"), d.path().join("to"));
@@ -338,7 +365,7 @@ async fn a_new_number_is_not_one_that_is_on_its_way() {
     let q = Queue::new(Arc::new(|_| Box::pin(async { Some(Fs::Local) })));
     q.configure(3, 20_000_000, true);
     let picks = vec![pick(&src.join("a.txt"), false), pick(&src.join("a (1).txt"), false)];
-    q.add("s", "", picks, to.to_str().unwrap(), Rule::Ask).await.unwrap();
+    q.add("s", "", picks, to.to_str().unwrap(), Rule::Rename).await.unwrap();
     assert!(settle(&q).await.values().all(|i| i.state == State::Done));
     assert_eq!(fs::read_to_string(to.join("a.txt")).unwrap(), "here before");
     // Who gets which number depends on who is first. Nobody is lost, and nothing is mixed
@@ -366,7 +393,7 @@ async fn a_number_given_out_early_does_not_cost_a_later_file() {
             picks.push(pick(&src.join(format!("{i}")), false));
         }
         picks.push(pick(&src.join("a (1).txt"), false));
-        q.add("s", "", picks, to.to_str().unwrap(), Rule::Ask).await.unwrap();
+        q.add("s", "", picks, to.to_str().unwrap(), Rule::Rename).await.unwrap();
         assert!(settle(&q).await.values().all(|i| i.state == State::Done));
         let all: String =
             fs::read_dir(&to).unwrap().map(|e| fs::read_to_string(e.unwrap().path()).unwrap()).collect::<String>();

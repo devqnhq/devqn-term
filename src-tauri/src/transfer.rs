@@ -378,10 +378,10 @@ impl Queue {
             if one && (into == p.path || into.strip_prefix(&p.path).is_some_and(|r| r.starts_with(sep))) {
                 bail!(t!("A folder cannot be copied into itself."))
             }
-            todo.push_back((p.path, p.name, is_dir, size, modified, into, true))
+            todo.push_back((p.path, p.name, is_dir, size, modified, into))
         }
         let mut count = 0;
-        while let Some((source, name, is_dir, size, modified, into, picked)) = todo.pop_front() {
+        while let Some((source, name, is_dir, size, modified, into)) = todo.pop_front() {
             if !have.contains_key(&into) {
                 let list = b.list(&into).await?;
                 have.insert(into.clone(), Names::new(&b, list));
@@ -411,7 +411,7 @@ impl Queue {
                     _ => {}
                 }
                 for e in a.list(&source).await?.into_iter().rev().filter(|e| !e.link) {
-                    todo.push_front((e.path, e.name, e.dir, e.size, e.modified, target.clone(), false))
+                    todo.push_front((e.path, e.name, e.dir, e.size, e.modified, target.clone()))
                 }
                 continue;
             }
@@ -470,9 +470,7 @@ impl Queue {
                 item.error = t!("A folder with this name exists.");
                 State::Failed
             } else {
-                // Like a browser: a second download gets a number. Folders are merged, so there it is worth asking
-                let download = picked && to.is_empty() && !from.is_empty();
-                decide(&mut item, if download && rule == Rule::Ask { Rule::Rename } else { rule })
+                decide(&mut item, rule)
             };
             // An earlier file of this batch may have taken this name while we were still adding
             if item.old.is_none() && q.numbered.get(&item.spot) == Some(&batch) {

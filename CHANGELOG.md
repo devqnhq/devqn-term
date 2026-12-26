@@ -2,11 +2,6 @@
 
 ## 1.10.1
 
-Downloads:
-
-- A file you download again is saved as "file (1)", "file (2)" and so on, like in a browser, instead of asking. Uploads
-  and whole folders still ask
-
 Fixes for cases where a file could be lost or damaged:
 
 - Two transfers to the same file no longer run at the same time, which mixed them. The second one asks and waits

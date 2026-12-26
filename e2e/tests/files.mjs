@@ -60,18 +60,24 @@ export const steps = (feature, ctx, A, connect, D) => {
     assert.equal(read('thư mục/con/x'), 'deep\n');
     assert.equal(sh(`sha256sum < ${L}/big.bin`), remote(`sha256sum < ${R}/big.bin`));
   });
-  feature(A, 'a second and third download get the numbers (1) and (2)', async ({ app }) => {
+  feature(A, 'a download over an existing file asks: skip, keep both, replace', async ({ app }) => {
     await refresh(app);
-    for (let i = 0; i < 2; i++) {
+    const again = async answer => {
       await app.pick(1, '1.txt');
       await toLeft(app);
+      await app.sees('"1.txt" already exists');
+      await app.click(answer);
       await quiet(app);
       await sleep(300);
-    }
-    assert.equal(here('1.txt'), 'one\n');
+    };
+    writeFileSync(L + '/1.txt', 'mine\n');
+    await again('Skip');
+    assert.equal(here('1.txt'), 'mine\n');
+    await again('Keep both');
     assert.equal(here('1 (1).txt'), 'one\n');
-    assert.equal(here('1 (2).txt'), 'one\n');
-    assert(!(await app.js(`return !!document.querySelector('dialog[open]')`)), 'no question');
+    assert.equal(here('1.txt'), 'mine\n');
+    await again('Replace');
+    assert.equal(here('1.txt'), 'one\n');
   });
   feature(A, 'an upload over an existing file asks: skip, keep both, replace', async ({ app }) => {
     const again = async answer => {
