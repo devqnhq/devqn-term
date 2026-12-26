@@ -1,0 +1,183 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { assert, closeAll, node, nodeMenu, online, open, session, sh, tabMenu, tabs, until } from './common.mjs';
+
+export default (feature, ctx) => {
+  const A = 'Sessions';
+  const saved = () => JSON.parse(readFileSync(ctx.home + '/.config/DevQNTerm/sessions.json', 'utf8'));
+  feature(
+    A,
+    'a new session asks to trust the server, signs in, and saves the password in the keychain only',
+    async ({ app }) => {
+      await session(app, { name: 'web', port: 2299, user: 'tester', password: 'test123' }, 'Save and connect');
+      await app.sees('SHA256:');
+      await app.click('Trust and connect');
+      await online(app, 'web');
+      await app.shows('tester@');
+      const text = readFileSync(ctx.home + '/.config/DevQNTerm/sessions.json', 'utf8');
+      assert(text.includes('2299') && !text.includes('test123'));
+      // Once trusted and saved, nothing is asked any more
+      await closeAll(app);
+      await open(app, 'web');
+      await online(app, 'web');
+      await closeAll(app);
+    }
+  );
+  feature(A, 'a wrong password is asked for again', async ({ app }) => {
+    await session(app, { name: 'wrong', port: 2299, user: 'tester', password: 'nope' }, 'Save and connect');
+    await app.until(
+      () => app.js(`return !!field('') && !!top().querySelector('input[type=password]')`),
+      'the question'
+    );
+    await app.js(
+      `const i = top().querySelector('input[type=password]'); i.value = 'test123'; i.dispatchEvent(new Event('input', { bubbles: true }))`
+    );
+    await app.fill('Save in the system keychain', true);
+    await app.click('Continue');
+    await online(app, 'wrong');
+    await closeAll(app);
+  });
+  feature(A, 'edit, duplicate, folder, note, color and filter', async ({ app }) => {
+    await nodeMenu(app, 'wrong', 'Edit');
+    await app.fill('Name', 'Máy kế toán');
+    await app.fill('Note', 'tầng hai');
+    if (!(await app.js(`return top().querySelector('details').open`))) await app.click('More options');
+    await app.js(`top().querySelectorAll('.dot')[2].click()`);
+    await app.click('Save');
+    await nodeMenu(app, 'Máy kế toán', 'Duplicate');
+    await app.middle(node('Máy kế toán (2)'));
+    await app.at(...(await app.middle(node('web'))));
+    await nodeMenu(app, 'web', 'New folder here');
+    await app.fill('Folder name', 'Công ty');
+    await app.click('Continue');
+    await app.fill('Filter sessions', 'may ke toan');
+    await until(
+      async () => (await app.js(`return document.querySelectorAll('.tree [data-node]').length`)) === 2,
+      'the filter without accents'
+    );
+    await app.fill('Filter sessions', 'tang hai');
+    await app.middle(node('Máy kế toán'));
+    await app.fill('Filter sessions', '');
+    const s = saved().Sessions;
+    const x = s.find(n => n.Name === 'Máy kế toán');
+    assert(x.Note === 'tầng hai' && x.Opt.color && s.some(n => n.Kind === 'Folder' && n.Name === 'Công ty'));
+  });
+  feature(A, 'drag into a folder, select several, delete with the keyboard', async ({ app }) => {
+    await app.drag(await app.middle(node('Máy kế toán')), await app.middle(node('Công ty')));
+    await until(
+      () => saved().Sessions.find(n => n.Name === 'Công ty').Children.length === 1,
+      'the session in the folder'
+    );
+    await app.at(...(await app.middle(node('Máy kế toán (2)'))));
+    await app.press('Delete');
+    await app.click('Delete');
+    await until(() => !JSON.stringify(saved()).includes('(2)'), 'the session to go');
+    await app.at(...(await app.middle(node('web'))));
+    await app.js(
+      `const e = (() => { ${node('Công ty')} })(); e.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }))`
+    );
+    await nodeMenu(app, 'web', 'Put into a new folder');
+    await app.fill('Folder name', 'Tất cả');
+    await app.click('Continue');
+    await until(() => saved().Sessions.length === 1 && saved().Sessions[0].Children.length === 2, 'the new folder');
+    // Back to the top
+    const b = await app.box(`return document.querySelector('.tree')`);
+    await app.drag(await app.middle(node('web')), [b[0] + 80, b[1] + b[3] - 60]);
+    await until(() => saved().Sessions.length === 2, 'web at the top');
+  });
+  feature(A, 'connect to all sessions in a folder', async ({ app }) => {
+    await nodeMenu(app, 'Tất cả', 'Connect to all inside');
+    await online(app, 'Máy kế toán');
+    await closeAll(app);
+  });
+  feature(A, 'quick connect, and an address that is not valid', async ({ app }) => {
+    await app.fill('Quick connect', 'a b c');
+    await app.js(`field('Quick connect').form.requestSubmit()`);
+    await app.sees('This address is not valid');
+    await app.click('Close');
+    await app.fill('Quick connect', 'tester@127.0.0.1:2299');
+    await app.js(`field('Quick connect').form.requestSubmit()`);
+    await app.until(() => app.js(`return !!top().querySelector('input[type=password]')`), 'the password');
+    await app.js(
+      `const i = top().querySelector('input[type=password]'); i.value = 'test123'; i.dispatchEvent(new Event('input', { bubbles: true }))`
+    );
+    await app.click('Continue');
+    await online(app, '127.0.0.1');
+    assert(!JSON.stringify(saved()).includes('"Name": "127.0.0.1"'));
+    await closeAll(app);
+  });
+  feature(A, 'tabs: rename, duplicate, move, color, close the others, Ctrl+Tab, middle click', async ({ app }) => {
+    await open(app, 'web');
+    await online(app, 'web');
+    await tabMenu(app, 'web', 'Rename');
+    await app.fill('Name of the tab', 'một');
+    await app.click('Continue');
+    await tabMenu(app, 'một', 'Duplicate');
+    await online(app, 'web');
+    await tabMenu(app, 'web', 'Move left');
+    assert.deepEqual(await tabs(app), ['web', 'một']);
+    await tabMenu(app, 'web');
+    await app.js(`document.querySelectorAll('.menu .dots button')[1].click()`);
+    await until(
+      () =>
+        app.js(
+          `return getComputedStyle(document.querySelector('.tab')).getPropertyValue('--mark').trim() !== 'transparent'`
+        ),
+      'the color'
+    );
+    const on = () => app.js(`return document.querySelector('.tab.on span').textContent`);
+    const before = await on();
+    await app.press('Ctrl', 'Tab');
+    assert.notEqual(await on(), before);
+    await tabMenu(app, 'một', 'Close the others');
+    if (await app.js(`return !!document.querySelector('dialog[open]')`)) await app.click('Close');
+    await until(async () => (await tabs(app)).length === 1, 'one tab');
+    await app.js(
+      `document.querySelector('.tab').dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 1 }))`
+    );
+    await until(
+      async () => (await tabs(app)).length === 0 || (await app.js(`return !!document.querySelector('dialog[open]')`)),
+      'the tab to close'
+    );
+    await closeAll(app);
+  });
+  feature(A, 'search everything with Ctrl+Shift+P, without accents', async ({ app }) => {
+    await app.press('Ctrl', 'Shift', 'p');
+    await app.fill('Search sessions', 'may ke');
+    await app.sees('Máy kế toán');
+    await app.press('Enter');
+    await online(app, 'Máy kế toán');
+    await closeAll(app);
+    await app.press('Ctrl', 'Shift', 'p');
+    await app.fill('Search sessions', 'settings');
+    await app.press('Enter');
+    await app.sees('Appearance');
+    await app.click('Done');
+  });
+  feature(A, 'import from a file, and export', async ({ app }) => {
+    writeFileSync(
+      ctx.home + '/fz.xml',
+      `<?xml version="1.0"?><FileZilla3><Servers><Server><Host>10.0.0.9</Host><Port>21</Port><Protocol>0</Protocol><User>u</User><Pass encoding="base64">c2VjcmV0</Pass><Name>Từ FileZilla</Name></Server></Servers></FileZilla3>`
+    );
+    await app.files(ctx.home + '/fz.xml');
+    await app.click('Import');
+    await app.click('Open file');
+    await until(() => JSON.stringify(saved()).includes('Từ FileZilla'), 'the imported session');
+    assert(!JSON.stringify(saved()).includes('secret'));
+    for (let i = 0; i < 2; i++) await app.press('Escape');
+    await app.files(ctx.home + '/export.json');
+    await app.click('Settings');
+    await app.click('Export sessions');
+    await until(() => readFileSync(ctx.home + '/export.json', 'utf8').includes('Từ FileZilla'), 'the export');
+    for (let i = 0; i < 2; i++) await app.press('Escape');
+  });
+  feature(A, 'import finds the sessions of OpenSSH by itself', async ({ app }) => {
+    sh(
+      `mkdir -p ${ctx.home}/.ssh; printf 'Host tu-openssh\\n  HostName 10.0.0.8\\n  User root\\n' > ${ctx.home}/.ssh/config`
+    );
+    await app.click('Import');
+    await app.sees('Found on this computer');
+    await app.click('Import');
+    await until(() => JSON.stringify(saved()).includes('tu-openssh'), 'the session');
+    for (let i = 0; i < 2; i++) await app.press('Escape');
+  });
+};

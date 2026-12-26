@@ -10,7 +10,7 @@
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "tauri": "tauri",
     "locales": "node scripts/check-locales.mjs",
-    "format": "prettier --write src scripts && cargo fmt --manifest-path src-tauri/Cargo.toml"
+    "format": "prettier --write src scripts e2e && cargo fmt --manifest-path src-tauri/Cargo.toml"
   },
   "devDependencies": {
     "@sveltejs/ts-content-mapper": "^0.2.2",

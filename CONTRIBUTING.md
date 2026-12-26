@@ -49,6 +49,9 @@ DQT_SSH='user:password@127.0.0.1:22' cargo test --manifest-path src-tauri/Cargo.
 
 The variables are described at the top of that file. Use a server made for testing: files are created and deleted.
 
+The end-to-end tests in `e2e` click through every feature of the real app, against real servers. See
+[e2e/README.md](e2e/README.md).
+
 ## Add a language
 
 The English text is the key, so there is nothing to look up:

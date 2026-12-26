@@ -1,0 +1,326 @@
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { App, clipboard } from '../app.mjs';
+import {
+  assert,
+  closeAll,
+  node,
+  nodeMenu,
+  online,
+  open,
+  remote,
+  session,
+  sh,
+  sleep,
+  tabMenu,
+  tabs,
+  until
+} from './common.mjs';
+
+export default (feature, ctx) => {
+  const A = 'Terminal';
+  const settings = () => JSON.parse(readFileSync(ctx.home + '/.config/DevQNTerm/settings.json', 'utf8'));
+  /** Middle of the row with this text, and the left edge. */
+  const row = (app, text) =>
+    app.until(
+      () =>
+        app.js(
+          `const r = [...document.querySelectorAll('.view:not(.hide) .xterm-rows > div')].filter(r => r.textContent.trim() === arguments[0]).at(-1)?.getBoundingClientRect(); return r && [r.x + 2, r.y + r.height / 2]`,
+          text
+        ),
+      text
+    );
+  const select = async (app, text) => {
+    const [x, y] = await row(app, text);
+    await app.mouse(App.to(x, y), App.down(), App.to(x + 60, y), App.to(x + 300, y), App.up());
+    await sleep(200);
+  };
+  const termMenu = async (app, item) => {
+    await app.js(
+      `const e = document.querySelector('.view:not(.hide) .term'); const r = e.getBoundingClientRect(); e.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, ctrlKey: true, clientX: r.x + 100, clientY: r.y + 60 }))`
+    );
+    await app.click(item);
+  };
+  feature(A, 'SSH: typing, Vietnamese, colors and the size of the window', async ({ app }) => {
+    await session(
+      app,
+      {
+        name: 'ssh',
+        port: 2299,
+        user: 'tester',
+        password: 'test123',
+        more: { 'Run after sign-in': 'echo started-$((40+2))' }
+      },
+      'Save and connect'
+    );
+    await sleep(500);
+    if (await app.has('SHA256:')) await app.click('Trust and connect');
+    await online(app, 'ssh');
+    await app.shows('started-42');
+    await app.run('clear; echo tiếng Việt: đường phố');
+    await app.shows(/^tiếng Việt: đường phố$/);
+    await app.run('stty size');
+    const r = await app.until(async () => (await app.rows()).find(x => /^\d+ \d+$/.test(x)), 'the size');
+    assert(Number(r.split(' ')[0]) > 20 && Number(r.split(' ')[1]) > 60, r);
+  });
+  feature(A, 'the right button copies a selection, and pastes only without one', async ({ app }) => {
+    clipboard.write('OLD');
+    await app.run('clear; echo copy-me');
+    await select(app, 'copy-me');
+    await app.at(...(await app.middle(`return document.querySelector('.view:not(.hide) .xterm-screen')`)), 2);
+    await until(() => clipboard.read() === 'copy-me', 'the clipboard');
+    assert(!(await app.rows()).at(-1).includes('copy-me'));
+    await app.at(...(await app.middle(`return document.querySelector('.view:not(.hide) .xterm-screen')`)), 2);
+    await app.shows(/\$ copy-me$/);
+    await app.press('Ctrl', 'c');
+  });
+  feature(A, 'Ctrl+C copies a selection and interrupts without one; Ctrl+Shift+C and V', async ({ app }) => {
+    clipboard.write('OLD');
+    await app.run('clear; echo word; sleep 60');
+    await select(app, 'word');
+    await app.press('Ctrl', 'c');
+    await until(() => clipboard.read() === 'word', 'the clipboard');
+    assert(!(await app.rows()).some(r => r.includes('^C')));
+    await app.press('Ctrl', 'c');
+    await app.shows('^C');
+    clipboard.write('pasted-text');
+    await app.press('Ctrl', 'Shift', 'v');
+    await app.shows('pasted-text');
+    await app.press('Ctrl', 'c');
+  });
+  feature(A, 'pasting several lines asks first', async ({ app }) => {
+    await app.run('clear');
+    clipboard.write('echo line-a\necho line-b\n');
+    await app.press('Ctrl', 'Shift', 'v');
+    await app.sees('Paste 2 lines');
+    await app.click('Cancel');
+    assert(!(await app.rows()).some(r => r.includes('line-a')));
+    await app.focusTerm();
+    await app.press('Ctrl', 'Shift', 'v');
+    await app.click('Paste');
+    await app.press('Enter');
+    await app.shows(/^line-b$/);
+  });
+  feature(A, 'find, zoom, select all, save the output, clear', async ({ app }) => {
+    await app.run('clear; seq 1 300; echo needle');
+    await app.shows(/^needle$/);
+    await app.press('Ctrl', 'Shift', 'f');
+    await app.fill('Find:', '150');
+    await app.press('Enter');
+    await app.shows(/^150$/);
+    await app.press('Escape');
+    const size = settings().fontSize ?? 14;
+    await app.js(
+      `document.querySelector('.view:not(.hide) .term').dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -100 }))`
+    );
+    await until(() => settings().fontSize === size + 1, 'larger text');
+    await app.focusTerm();
+    await app.press('Ctrl', '0');
+    await until(() => settings().fontSize === 14, 'the normal size');
+    await app.files(ctx.home + '/output.txt');
+    await termMenu(app, 'Save the output to a file');
+    await until(
+      () => /(^|\n)1\n2\n3\n[^]*\n300\nneedle/.test(readFileSync(ctx.home + '/output.txt', 'utf8')),
+      'the file'
+    );
+    await termMenu(app, 'Select all');
+    await termMenu(app, 'Copy');
+    await until(() => clipboard.read().includes('needle'), 'everything in the clipboard');
+    await termMenu(app, 'Clear the scrollback');
+    await until(async () => (await app.rows()).length <= 2, 'an empty terminal');
+    await app.focusTerm();
+  });
+  feature(A, 'a lot of output arrives completely', async ({ app }) => {
+    await app.run('clear; seq 1 200000 | tail -n 200000; echo the-end');
+    await app.shows(/^the-end$/, 0, 40000);
+    await app.shows(/^200000$/);
+  });
+  feature(A, 'load of the server', async ({ app }) => {
+    await app.sees('Server ssh', 15000);
+    await app.until(
+      () => app.js(`return /\\d+%/.test(document.querySelector('.monitor').innerText)`),
+      'the numbers',
+      15000
+    );
+  });
+  feature(A, 'files next to the terminal, following its folder; upload and download there', async ({ app }) => {
+    remote('rm -rf ~/site; mkdir -p ~/site/sub; echo hi > ~/site/index.html');
+    if (await app.js(`return !!button('Show files')`)) await app.click('Show files');
+    await app.click('Follow the folder of the terminal');
+    await app.run('clear; cd ~/site');
+    await until(async () => (await app.names(0)).includes('index.html'), 'the folder of the terminal', 15000);
+    await app.click('Follow the folder of the terminal');
+    sh(`echo up > ${ctx.home}/work/side.txt`);
+    await app.files([ctx.home + '/work/side.txt']);
+    await app.click('Upload files');
+    await until(() => remote('cat ~/site/side.txt') === 'up\n', 'the upload');
+    await app.pick(0, 'index.html');
+    await app.files(ctx.home + '/work');
+    await app.click('Download');
+    await until(() => readFileSync(ctx.home + '/work/index.html', 'utf8') === 'hi\n', 'the download');
+    await app.click('Hide files');
+  });
+  feature(A, 'split into panes, and type into all SSH tabs at once', async ({ app }) => {
+    await tabMenu(app, 'ssh', 'Duplicate');
+    await until(async () => (await tabs(app)).length === 2, 'the second tab');
+    await sleep(1500);
+    await app.click('Split the window');
+    await app.click('2 panes');
+    await app.js(
+      `[...document.querySelectorAll('.tab')][0].click(); [...document.querySelectorAll('.tab')][1].click()`
+    );
+    await until(
+      () => app.js(`return document.querySelectorAll('.view:not(.hide) .xterm').length === 2`),
+      'two terminals'
+    );
+    await app.click('Type into all SSH tabs at once');
+    await app.sees('Everything you type goes to every connected SSH tab');
+    await app.run('clear; echo both-$((1+1))', 0);
+    await app.shows('both-2', 0);
+    await app.shows('both-2', 1);
+    await app.click('Turn off');
+    await app.run('echo single', 0);
+    await sleep(500);
+    assert(!(await app.rows(1)).some(r => r.includes('single')));
+    await app.click('Split the window');
+    await app.click('One pane');
+  });
+  feature(A, 'Ctrl+Tab in the terminal goes to the next tab, one at a time', async ({ app }) => {
+    const on = () => app.js(`return [...document.querySelectorAll('.tab')].findIndex(t => t.classList.contains('on'))`);
+    await app.focusTerm();
+    const a = await on();
+    await app.press('Ctrl', 'Tab');
+    assert.equal(await on(), 1 - a);
+    await app.press('Ctrl', 'Shift', 'Tab');
+    assert.equal(await on(), a);
+    await app.js(`[...document.querySelectorAll('.tab .x')].at(-1).click()`);
+    if (await app.js(`return !!document.querySelector('dialog[open]')`)) await app.click('Close');
+    await until(async () => (await tabs(app)).length === 1, 'one tab');
+  });
+  feature(A, 'snippets with questions, and recording what is typed', async ({ app }) => {
+    await app.focusTerm();
+    await app.click('Snippets');
+    await app.click('New snippet');
+    await app.fill('Name', 'Chào');
+    await app.fill('Text to type', 'echo hello-{{who}}\n');
+    await app.click('Save');
+    await app.click('Run');
+    await app.fill('who', 'dev');
+    await app.click('Continue');
+    await app.shows(/^hello-dev$/);
+    await app.click('Snippets');
+    await app.click('Record typing');
+    await app.run('echo recorded');
+    await app.click('Stop and save');
+    await app.fill('Name of the snippet', 'Ghi lại');
+    await app.click('Continue');
+    await until(
+      () => settings().snippets.some(s => s.name === 'Ghi lại' && s.text === 'echo recorded\n'),
+      'the recording'
+    );
+    await app.click('Snippets');
+    await app.click('Delete');
+    if (await app.js(`return document.querySelectorAll('dialog[open]').length > 1`)) await app.click('Delete');
+    await until(() => settings().snippets.length === 1, 'one snippet');
+    await app.press('Escape');
+  });
+  feature(A, 'keys that reload a web page do not drop the connection', async ({ app }) => {
+    await app.focusTerm();
+    await app.run('clear; MARK=still-here');
+    await app.press('F5');
+    await app.press('Ctrl', 'r');
+    await sleep(800);
+    await app.press('Ctrl', 'c');
+    await app.run('echo $MARK');
+    await app.shows(/^still-here$/);
+  });
+  feature(A, 'a dropped connection comes back by itself, with R as well', async ({ app }) => {
+    await closeAll(app);
+    await session(
+      app,
+      {
+        name: 'auto',
+        port: 2299,
+        user: 'tester',
+        password: 'test123',
+        more: { 'Reconnect automatically': true, 'Write everything on screen': true }
+      },
+      'Save and connect'
+    );
+    await online(app, 'auto');
+    await app.run('echo logged-line');
+    await app.shows(/^logged-line$/);
+    sh(`pkill -u tester sshd || true`);
+    await app.shows('Reconnecting in 5 seconds');
+    await online(app, 'auto');
+    await app.run('clear; exit');
+    await app.shows('Press R to reconnect');
+    await app.focusTerm();
+    await app.type('r');
+    await online(app, 'auto');
+  });
+  feature(A, 'session log', async () => {
+    const dir = ctx.home + '/.config/DevQNTerm/logs';
+    const all = readdirSync(dir)
+      .filter(f => f.startsWith('auto'))
+      .map(f => readFileSync(`${dir}/${f}`, 'utf8'))
+      .join('');
+    assert(all.includes('logged-line'));
+  });
+  feature(A, 'local terminal', async ({ app }) => {
+    await closeAll(app);
+    await app.click('Terminal on this computer');
+    await app.until(async () => (await app.rows()).length, 'a prompt');
+    await app.run('echo local-$((3*3))');
+    await app.shows(/^local-9$/);
+    await closeAll(app);
+  });
+  feature(A, 'graphical programs of the server (X11)', async ({ app }) => {
+    await session(
+      app,
+      { name: 'x11', port: 2299, user: 'tester', password: 'test123', more: { 'Show graphical programs': true } },
+      'Save and connect'
+    );
+    await online(app, 'x11');
+    await app.run('clear; echo d=$DISPLAY; xclock -title e2e-clock &');
+    await app.shows(/^d=localhost:1\d/);
+    await until(() => sh('xwininfo -root -tree').includes('e2e-clock'), 'the window of xclock', 15000);
+    await app.run('kill %1');
+    await closeAll(app);
+  });
+  feature(A, 'Telnet', async ({ app }) => {
+    const { createServer } = await import('node:net');
+    const s = createServer(c => {
+      c.write('login: ');
+      c.on('data', d => /\r|\n/.test(d.toString('latin1')) && c.write('\r\nhello from telnet\r\n'));
+      c.on('error', () => {});
+    }).listen(2323, '127.0.0.1');
+    try {
+      await session(app, { kind: 'Telnet', name: 'tel', port: 2323 }, 'Save and connect');
+      await app.shows('login:');
+      await app.run('bob');
+      await app.shows('login: bob');
+      await app.shows('hello from telnet');
+      await closeAll(app);
+    } finally {
+      s.close();
+    }
+  });
+  feature(A, 'serial line, and the port is free again afterwards', async ({ app }) => {
+    const dev = sh('readlink -f /tmp/e2e-serial').trim();
+    await app.click('New session');
+    await app.click('Serial');
+    await app.fill('Device', dev);
+    await app.fill('Name', 'com');
+    await app.click('Save and connect');
+    await online(app, 'com');
+    await app.focusTerm();
+    await app.type('ping');
+    await app.press('Enter');
+    await app.shows('got-ping');
+    await closeAll(app);
+    await until(
+      () => !sh(`for p in $(pgrep -x devqn-term); do ls -l /proc/$p/fd; done; true`).includes(dev),
+      'the port to be free'
+    );
+  });
+};
