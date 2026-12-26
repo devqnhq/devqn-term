@@ -17,9 +17,97 @@ struct Edited {
 }
 
 /// Opening these would run them.
-const PROGRAMS: [&str; 24] = [
-    "exe", "com", "bat", "cmd", "scr", "pif", "msi", "msp", "lnk", "url", "hta", "js", "jse", "vbs", "vbe", "wsf",
-    "wsh", "ps1", "reg", "jar", "app", "command", "desktop", "cpl",
+const PROGRAMS: &[&str] = &[
+    "exe",
+    "com",
+    "bat",
+    "cmd",
+    "scr",
+    "pif",
+    "msi",
+    "msp",
+    "lnk",
+    "url",
+    "hta",
+    "js",
+    "jse",
+    "vbs",
+    "vbe",
+    "wsf",
+    "wsh",
+    "ps1",
+    "reg",
+    "jar",
+    "app",
+    "command",
+    "desktop",
+    "cpl",
+    // Interpreters that open their scripts by themselves
+    "py",
+    "pyw",
+    "pyc",
+    "pyz",
+    "pyzw",
+    "rb",
+    "rbw",
+    "pl",
+    "sh",
+    "bash",
+    "csh",
+    "tcl",
+    "vb",
+    "psm1",
+    "ps1xml",
+    "psc1",
+    "ws",
+    "wsc",
+    "sct",
+    "shb",
+    "shs",
+    "ahk",
+    "jnlp",
+    "xll",
+    "xlam",
+    "ppam",
+    // Installers, consoles, shortcuts and disk images of Windows
+    "msc",
+    "msu",
+    "mst",
+    "msix",
+    "msixbundle",
+    "appx",
+    "appxbundle",
+    "appinstaller",
+    "application",
+    "appref-ms",
+    "chm",
+    "hlp",
+    "inf",
+    "scf",
+    "gadget",
+    "diagcab",
+    "settingcontent-ms",
+    "library-ms",
+    "search-ms",
+    "website",
+    "rdp",
+    "iso",
+    "img",
+    "vhd",
+    "vhdx",
+    // macOS and Linux
+    "pkg",
+    "mpkg",
+    "dmg",
+    "tool",
+    "workflow",
+    "terminal",
+    "scpt",
+    "action",
+    "run",
+    "appimage",
+    "deb",
+    "rpm",
 ];
 
 pub async fn open(app: AppHandle, dir: PathBuf, tab: String, fs: Fs, path: String, editor: String) -> Result<()> {
@@ -97,4 +185,12 @@ pub fn clean(dir: &Path) {
 async fn changed(p: &Path) -> Option<(std::time::SystemTime, u64)> {
     let m = tokio::fs::metadata(p).await.ok()?;
     Some((m.modified().ok()?, m.len()))
+}
+
+#[test]
+fn knows_what_would_run() {
+    for e in ["exe", "py", "pyw", "msc", "chm", "msix", "appref-ms"] {
+        assert!(PROGRAMS.contains(&e), "{e}")
+    }
+    assert!(!["txt", "conf", "json", "php", "docx"].iter().any(|e| PROGRAMS.contains(e)));
 }
