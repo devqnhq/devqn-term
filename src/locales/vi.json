@@ -595,6 +595,7 @@
   "Upload files": "Tải file lên",
   "Uploaded automatically: {0}": "Tự đẩy lên: {0}",
   "Uploaded {0}": "Đã tải lên {0}",
+  "Uploads ask. A file you download again is saved with a number, like \"file (1)\".": "Tải lên thì hỏi. File tải về lần nữa thì tự thêm số, như \"file (1)\".",
   "Uploads files as soon as you save them on this computer": "Lưu file trên máy này là tự đẩy lên server",
   "Use a key I have": "Dùng khóa có sẵn",
   "Use at least 8 characters.": "Cần ít nhất 8 ký tự.",

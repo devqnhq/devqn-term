@@ -166,6 +166,9 @@
         />
       </label>
     </div>
+    {#if settings.transferRule === 'ask'}<p>
+        {t('Uploads ask. A file you download again is saved with a number, like "file (1)".')}
+      </p>{/if}
     <label>
       {t('Editor for files (F4)')}<span class="row">
         <input

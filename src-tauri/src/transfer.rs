@@ -146,6 +146,8 @@ struct Inner {
     cap: HashMap<String, usize>,
     /// Batches with files that were taken off the list before they arrived.
     broken: HashSet<u64>,
+    /// Names with a number that were given out, and the batch of the file that got it.
+    numbered: HashMap<String, u64>,
 }
 impl Inner {
     fn set(&mut self, id: u64, state: State) {
@@ -211,6 +213,7 @@ impl Queue {
                 single: HashSet::new(),
                 cap: HashMap::new(),
                 broken: HashSet::new(),
+                numbered: HashMap::new(),
             }),
             connect,
             limit: Limiter::default(),
@@ -241,6 +244,21 @@ impl Queue {
         let s = h.begin(action, &place, &name, None);
         sets.insert(batch, s);
         Some((h, s))
+    }
+    /// Takes a new target for a transfer, unless another one is about to write there.
+    fn claim(&self, id: u64, target: &str) -> bool {
+        let mut q = self.inner.lock().unwrap();
+        let Some(i) = q.items.get(&id) else { return true };
+        let spot = format!("{}\n{}", i.spot.split('\n').next().unwrap_or_default(), target.to_lowercase());
+        let open = |i: &Item| matches!(i.state, State::Waiting | State::Asking | State::Active);
+        if q.items.values().any(|i| i.id != id && i.spot == spot && open(i)) {
+            return false;
+        }
+        let i = q.items.get_mut(&id).unwrap();
+        i.spot = spot.clone();
+        let batch = i.batch;
+        q.numbered.insert(spot, batch);
+        true
     }
     /// The place a tab leads to. Tabs of the same place show the same files.
     fn place(&self, tab: &str) -> String {
@@ -360,10 +378,10 @@ impl Queue {
             if one && (into == p.path || into.strip_prefix(&p.path).is_some_and(|r| r.starts_with(sep))) {
                 bail!(t!("A folder cannot be copied into itself."))
             }
-            todo.push_back((p.path, p.name, is_dir, size, modified, into))
+            todo.push_back((p.path, p.name, is_dir, size, modified, into, true))
         }
         let mut count = 0;
-        while let Some((source, name, is_dir, size, modified, into)) = todo.pop_front() {
+        while let Some((source, name, is_dir, size, modified, into, picked)) = todo.pop_front() {
             if !have.contains_key(&into) {
                 let list = b.list(&into).await?;
                 have.insert(into.clone(), Names::new(&b, list));
@@ -393,7 +411,7 @@ impl Queue {
                     _ => {}
                 }
                 for e in a.list(&source).await?.into_iter().rev().filter(|e| !e.link) {
-                    todo.push_front((e.path, e.name, e.dir, e.size, e.modified, target.clone()))
+                    todo.push_front((e.path, e.name, e.dir, e.size, e.modified, target.clone(), false))
                 }
                 continue;
             }
@@ -402,7 +420,7 @@ impl Queue {
             let names = have.get_mut(&into).unwrap();
             let listed = at.clone();
             if at.as_ref().is_some_and(|k| names.new.contains(k)) {
-                let mut n = 2;
+                let mut n = 1;
                 while at.is_some() {
                     target = b.join(&into, &numbered(&name, n));
                     at = names.at(&b, &target).await?;
@@ -452,8 +470,14 @@ impl Queue {
                 item.error = t!("A folder with this name exists.");
                 State::Failed
             } else {
-                decide(&mut item, rule)
+                // Like a browser: a second download gets a number. Folders are merged, so there it is worth asking
+                let download = picked && to.is_empty() && !from.is_empty();
+                decide(&mut item, if download && rule == Rule::Ask { Rule::Rename } else { rule })
             };
+            // An earlier file of this batch may have taken this name while we were still adding
+            if item.old.is_none() && q.numbered.get(&item.spot) == Some(&batch) {
+                item.rename = true
+            }
             q.items.insert(id, item);
             q.set(id, state);
             drop(q);
@@ -551,7 +575,9 @@ impl Queue {
             let report = |n| done.store(n, Ordering::Relaxed);
             let p = Progress { report: &report, stop: stop.clone(), limit: Some(&self.limit) };
             let keep = self.set_of(item.batch, &to, item.action);
-            run(&a, &b, &mut item, &p, keep_time, keep).await?;
+            let item_id = item.id;
+            let claim = |target: &str| self.claim(item_id, target);
+            run(&a, &b, &mut item, &p, keep_time, keep, &claim).await?;
             self.give_back(&from, a);
             self.give_back(&to, b);
             Ok(())
@@ -904,7 +930,7 @@ fn decide(i: &mut Item, rule: Rule) -> State {
     }
 }
 
-/// "a.tar.gz" becomes "a (2).tar.gz".
+/// "a.tar.gz" becomes "a (1).tar.gz".
 fn numbered(name: &str, n: u32) -> String {
     let i = name.char_indices().skip(1).find(|c| c.1 == '.').map_or(name.len(), |c| c.0);
     format!("{} ({n}){}", &name[..i], &name[i..])
@@ -918,14 +944,20 @@ async fn run(
     p: &Progress<'_>,
     keep_time: bool,
     keep: Option<(&Arc<History>, u64)>,
+    claim: &(dyn Fn(&str) -> bool + Send + Sync),
 ) -> Result<()> {
+    // Nothing was there when this was added, but another transfer may have taken the name since
+    if b.is_local() && i.old.is_none() && b.exists(&i.target).await? {
+        i.rename = true
+    }
     if i.rename {
         let cut = i.target.rfind(['/', '\\']).map_or(0, |n| n + 1);
         let (dir, name) = (i.target[..cut].to_string(), i.target[cut..].to_string());
-        let mut n = 2;
+        let mut n = 1;
         loop {
             let t = format!("{dir}{}", numbered(&name, n));
-            if !b.exists(&t).await? {
+            // Another file may be on its way to this name. Claimed first, or it could arrive between the two questions
+            if claim(&t) && !b.exists(&t).await? {
                 i.target = t;
                 break;
             }

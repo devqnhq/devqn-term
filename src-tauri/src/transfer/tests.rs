@@ -81,7 +81,7 @@ async fn existing_files_follow_the_answer() {
         settle(&q).await;
         assert_eq!(fs::read_to_string(&there).unwrap(), want, "{rule:?}");
     }
-    assert_eq!(fs::read_to_string(to.join("a (2).tar.gz")).unwrap(), "new text");
+    assert_eq!(fs::read_to_string(to.join("a (1).tar.gz")).unwrap(), "new text");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -146,8 +146,8 @@ async fn compares_folders() {
 
 #[test]
 fn numbers_names() {
-    for (a, b) in [("a.tar.gz", "a (2).tar.gz"), ("a", "a (2)"), (".env", ".env (2)"), ("é.txt", "é (2).txt")] {
-        assert_eq!(numbered(a, 2), b)
+    for (a, b) in [("a.tar.gz", "a (1).tar.gz"), ("a", "a (1)"), (".env", ".env (1)"), ("é.txt", "é (1).txt")] {
+        assert_eq!(numbered(a, 1), b)
     }
 }
 
@@ -174,8 +174,8 @@ async fn never_continues_a_file_it_did_not_write() {
     let stop = CancellationToken::new();
     stop.cancel();
     let p = Progress { stop, ..Progress::silent() };
-    assert!(run(&Fs::Local, &Fs::Local, &mut i, &p, true, None).await.is_err());
-    run(&Fs::Local, &Fs::Local, &mut i, &Progress::silent(), true, None).await.unwrap();
+    assert!(run(&Fs::Local, &Fs::Local, &mut i, &p, true, None, &|_| true).await.is_err());
+    run(&Fs::Local, &Fs::Local, &mut i, &Progress::silent(), true, None, &|_| true).await.unwrap();
     assert!(fs::read(to.join("f")).unwrap() == new);
 }
 
@@ -273,10 +273,10 @@ async fn a_source_that_changed_starts_over() {
         }
     };
     let p = Progress { report: &report, stop, limit: None };
-    assert!(run(&Fs::Local, &Fs::Local, &mut i, &p, true, None).await.is_err());
+    assert!(run(&Fs::Local, &Fs::Local, &mut i, &p, true, None, &|_| true).await.is_err());
     assert_eq!(first.load(Ordering::Relaxed), 1 << 20); // the user's part was continued
     fs::write(&f, vec![b'2'; 9 << 20]).unwrap();
-    run(&Fs::Local, &Fs::Local, &mut i, &Progress::silent(), true, None).await.unwrap();
+    run(&Fs::Local, &Fs::Local, &mut i, &Progress::silent(), true, None, &|_| true).await.unwrap();
     assert!(fs::read(to.join("f")).unwrap() == vec![b'2'; 9 << 20]);
 }
 
@@ -323,4 +323,70 @@ async fn knows_one_file_under_two_paths() {
     assert!(!one_file(&l, &p("real/f"), &l, &p("other/f"), false, None, &stop).await.unwrap());
     assert!(one_file(&l, &p("real/f"), &l, &p("g"), false, Some(4), &stop).await.unwrap());
     assert_eq!(fs::read_dir(p("real")).unwrap().count(), 1); // nothing is left behind
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_number_is_not_one_that_is_on_its_way() {
+    let d = tempfile::tempdir().unwrap();
+    let (src, to) = (d.path().join("src"), d.path().join("to"));
+    fs::create_dir(&src).unwrap();
+    fs::create_dir(&to).unwrap();
+    fs::write(src.join("a.txt"), vec![b'A'; 6_000_000]).unwrap();
+    fs::write(src.join("a (1).txt"), vec![b'B'; 5_000_000]).unwrap();
+    fs::write(to.join("a.txt"), "here before").unwrap();
+    // This computer plays the server
+    let q = Queue::new(Arc::new(|_| Box::pin(async { Some(Fs::Local) })));
+    q.configure(3, 20_000_000, true);
+    let picks = vec![pick(&src.join("a.txt"), false), pick(&src.join("a (1).txt"), false)];
+    q.add("s", "", picks, to.to_str().unwrap(), Rule::Ask).await.unwrap();
+    assert!(settle(&q).await.values().all(|i| i.state == State::Done));
+    assert_eq!(fs::read_to_string(to.join("a.txt")).unwrap(), "here before");
+    // Who gets which number depends on who is first. Nobody is lost, and nothing is mixed
+    let mut sizes: Vec<_> = fs::read_dir(&to).unwrap().map(|e| fs::read(e.unwrap().path()).unwrap()).collect();
+    sizes.sort_by_key(Vec::len);
+    assert_eq!(sizes.len(), 3);
+    assert!(sizes[1] == vec![b'B'; 5_000_000] && sizes[2] == vec![b'A'; 6_000_000]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_number_given_out_early_does_not_cost_a_later_file() {
+    for round in 0..30 {
+        let d = tempfile::tempdir().unwrap();
+        let (src, to) = (d.path().join("src"), d.path().join("to"));
+        fs::create_dir(&src).unwrap();
+        fs::create_dir(&to).unwrap();
+        fs::write(src.join("a.txt"), "A").unwrap();
+        fs::write(src.join("a (1).txt"), "B").unwrap();
+        fs::write(to.join("a.txt"), "before").unwrap();
+        let q = Queue::new(Arc::new(|_| Box::pin(async { Some(Fs::Local) })));
+        // Enough in between for the first one to finish before the last one is added
+        let mut picks = vec![pick(&src.join("a.txt"), false)];
+        for i in 0..round {
+            fs::write(src.join(format!("{i}")), "x").unwrap();
+            picks.push(pick(&src.join(format!("{i}")), false));
+        }
+        picks.push(pick(&src.join("a (1).txt"), false));
+        q.add("s", "", picks, to.to_str().unwrap(), Rule::Ask).await.unwrap();
+        assert!(settle(&q).await.values().all(|i| i.state == State::Done));
+        let all: String =
+            fs::read_dir(&to).unwrap().map(|e| fs::read_to_string(e.unwrap().path()).unwrap()).collect::<String>();
+        for x in ["A", "B", "before"] {
+            assert!(all.contains(x), "{x} is gone in round {round}")
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_never_replaces_what_came_since() {
+    let d = tempfile::tempdir().unwrap();
+    let to = d.path().join("to");
+    fs::create_dir(&to).unwrap();
+    let f = d.path().join("f");
+    fs::write(&f, "mine").unwrap();
+    // Nothing was there when it was added, or before it was started again
+    let mut i = items(&f, &to).await.remove(0);
+    fs::write(to.join("f"), "from another download").unwrap();
+    run(&Fs::Local, &Fs::Local, &mut i, &Progress::silent(), true, None, &|_| true).await.unwrap();
+    assert_eq!(fs::read_to_string(to.join("f")).unwrap(), "from another download");
+    assert_eq!(fs::read_to_string(to.join("f (1)")).unwrap(), "mine");
 }
