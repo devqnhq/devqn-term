@@ -3,11 +3,11 @@
 Một cửa sổ cho mọi server: SSH, RDP, SFTP, FTP, VNC, Telnet, serial và terminal trên máy.
 Miễn phí, mã nguồn mở (MIT), không giới hạn số phiên. Dùng cho Windows, macOS và Linux.
 
-[English](README.md)
+[Trang giới thiệu](https://term.devqn.com/vi/) · [English](README.md)
 
 ## Tải về
 
-**[Tải bản cho Windows](https://github.com/ngduydu/devqn-term/releases/latest/download/DevQN-Term-setup.exe)** · [Mọi phiên bản](https://github.com/ngduydu/devqn-term/releases)
+**[Tải bản cho Windows](https://github.com/devqnhq/devqn-term/releases/latest/download/DevQN-Term-setup.exe)** · [Mọi phiên bản](https://github.com/devqnhq/devqn-term/releases)
 
 Bản cài chưa ký số nên Windows có thể cảnh báo: chọn *More info*, rồi *Run anyway*.
 Trên macOS và Linux hiện cần [tự build](README.md#build).

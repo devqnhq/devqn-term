@@ -3,7 +3,9 @@
 One window for every server: SSH, RDP, SFTP, FTP, VNC, Telnet, serial and local terminals.
 Free, open source (MIT), with no session limit. For Windows, macOS and Linux.
 
-[Tiếng Việt](README.vi.md)
+[Website](https://term.devqn.com/) · [Tiếng Việt](README.vi.md)
+
+![Undo: a whole upload goes back with one click, and files that someone changed since are left alone](docs/undo.png)
 
 ![DevQN Term with an SSH session, its files and the server's load](docs/screenshot.png)
 
@@ -11,7 +13,7 @@ Free, open source (MIT), with no session limit. For Windows, macOS and Linux.
 
 ## Download
 
-**[Download for Windows](https://github.com/ngduydu/devqn-term/releases/latest/download/DevQN-Term-setup.exe)** · [All versions](https://github.com/ngduydu/devqn-term/releases)
+**[Download for Windows](https://github.com/devqnhq/devqn-term/releases/latest/download/DevQN-Term-setup.exe)** · [All versions](https://github.com/devqnhq/devqn-term/releases)
 
 The installer is not signed yet, so Windows may warn you: choose *More info*, then *Run anyway*.
 On macOS and Linux, [build it yourself](#build) for now.
