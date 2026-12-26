@@ -149,13 +149,17 @@ pub async fn serial(path: String, baud: u32, mut rx: mpsc::UnboundedReceiver<Ter
         .map_err(|e| anyhow::anyhow!(t!("Cannot open {0}: {1}", path, e)))?;
     let mut w = r.try_clone()?;
     let stop = tokio_util::sync::CancellationToken::new();
+    // Closing the tab drops this future, and the reader must let go of the port then too
+    let _guard = stop.clone().drop_guard();
     let (s2, rt) = (stop.clone(), tokio::runtime::Handle::current());
     let reader = tokio::task::spawn_blocking(move || -> Result<()> {
         let mut b = vec![0; 4096];
         while !s2.is_cancelled() {
             match r.read(&mut b) {
                 Ok(0) => {}
-                Ok(n) => rt.block_on(flow.send(&b[..n])),
+                Ok(n) => rt.block_on(async {
+                    tokio::select! { _ = flow.send(&b[..n]) => {}, _ = s2.cancelled() => {} }
+                }),
                 Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {}
                 Err(e) => return Err(e.into()),
             }
@@ -199,6 +203,28 @@ mod tests {
         }
         t.await.unwrap();
         assert_eq!(*got.lock().unwrap(), 3 * WINDOW);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn closing_the_tab_frees_the_port() {
+        let pty = native_pty_system().openpty(PtySize::default()).unwrap();
+        let path = pty.master.tty_name().unwrap();
+        drop(pty.slave);
+        let p = path.clone();
+        let open = move || {
+            let all = std::fs::read_dir("/proc/self/fd").unwrap().flatten();
+            all.filter(|f| std::fs::read_link(f.path()).is_ok_and(|l| l == p)).count()
+        };
+        let (tx, rx) = mpsc::unbounded_channel();
+        let t = tokio::spawn(serial(path.to_str().unwrap().into(), 9600, rx, Flow::new(Arc::new(|_| {}))));
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(open() > 0);
+        // This is what closing a tab does
+        tx.send(TermCmd::Close).unwrap();
+        t.abort();
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        assert_eq!(open(), 0);
     }
 
     #[cfg(unix)]
