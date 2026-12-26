@@ -81,6 +81,9 @@ pub struct Item {
     /// How much we may have written at most. A longer file is not ours.
     #[serde(skip)]
     wrote: Arc<AtomicU64>,
+    /// Nothing is in the way, or the user said what to do about it.
+    #[serde(skip)]
+    agreed: bool,
     /// An attempt has got as far as copying.
     #[serde(skip)]
     begun: bool,
@@ -159,6 +162,15 @@ impl Inner {
                 self.waiting.remove(&id);
             }
             self.changed.insert(id);
+        }
+    }
+    /// `id` is about to write to its target. What stopped transfers left there is not theirs any more, so they must
+    /// neither continue nor delete it.
+    fn take_over(&mut self, id: u64) {
+        let Some(spot) = self.items.get(&id).map(|i| i.spot.clone()) else { return };
+        for i in self.items.values_mut().filter(|i| i.id != id && i.spot == spot && i.state != State::Done) {
+            (i.resume, i.begun, i.adopted, i.foreign, i.kept) = (false, false, false, None, None);
+            i.wrote = Default::default()
         }
     }
     fn busy(&self, tab: &str) -> usize {
@@ -257,6 +269,7 @@ impl Queue {
         let i = q.items.get_mut(&id).unwrap();
         i.spot = spot.clone();
         let batch = i.batch;
+        q.take_over(id);
         q.numbered.insert(spot, batch);
         true
     }
@@ -454,6 +467,7 @@ impl Queue {
                 adopted: false,
                 foreign: None,
                 wrote: Default::default(),
+                agreed: false,
                 begun: false,
                 spot,
                 one_place: one,
@@ -502,6 +516,7 @@ impl Queue {
             let done = Arc::new(AtomicU64::new(q.items[&id].done));
             q.active.insert(id, (stop.clone(), done.clone()));
             q.set(id, State::Active);
+            q.take_over(id);
             let item = q.items[&id].clone();
             drop(q);
             let me = self.clone();
@@ -693,7 +708,9 @@ impl Queue {
                 if matches!(i.state, State::Stopped | State::Failed | State::Skipped) {
                     i.tries = 0;
                     i.error.clear();
-                    q.set(*id, State::Waiting)
+                    // Skipped, or the question was closed: starting it is not a permission to replace
+                    let ask = !i.agreed && i.state != State::Failed;
+                    q.set(*id, if ask { State::Asking } else { State::Waiting })
                 }
             }
         }
@@ -907,6 +924,11 @@ fn part(target: &str) -> String {
 }
 
 fn decide(i: &mut Item, rule: Rule) -> State {
+    let state = answer(i, rule);
+    i.agreed = state == State::Waiting;
+    state
+}
+fn answer(i: &mut Item, rule: Rule) -> State {
     let Some(old) = i.old else { return State::Waiting };
     match rule {
         Rule::Ask => State::Asking,
@@ -934,6 +956,20 @@ fn numbered(name: &str, n: u32) -> String {
     format!("{} ({n}){}", &name[..i], &name[i..])
 }
 
+/// The next name with a number that nobody has or is about to write to.
+async fn free_name(b: &Fs, target: &str, claim: &(dyn Fn(&str) -> bool + Send + Sync)) -> Result<String> {
+    let (dir, name) = target.split_at(target.rfind(['/', '\\']).map_or(0, |n| n + 1));
+    let mut n = 1;
+    loop {
+        let t = format!("{dir}{}", numbered(name, n));
+        // Another file may be on its way to this name. Claimed first, or it could arrive between the two questions
+        if claim(&t) && !b.exists(&t).await? {
+            return Ok(t);
+        }
+        n += 1
+    }
+}
+
 /// Transfers one file, continuing where an earlier attempt stopped.
 async fn run(
     a: &Fs,
@@ -949,18 +985,7 @@ async fn run(
         i.rename = true
     }
     if i.rename {
-        let cut = i.target.rfind(['/', '\\']).map_or(0, |n| n + 1);
-        let (dir, name) = (i.target[..cut].to_string(), i.target[cut..].to_string());
-        let mut n = 1;
-        loop {
-            let t = format!("{dir}{}", numbered(&name, n));
-            // Another file may be on its way to this name. Claimed first, or it could arrive between the two questions
-            if claim(&t) && !b.exists(&t).await? {
-                i.target = t;
-                break;
-            }
-            n += 1
-        }
+        i.target = free_name(b, &i.target, claim).await?;
         i.rename = false;
     }
     let now = a.stat(&i.source).await?.ok_or_else(|| anyhow!(t!("{0} no longer exists.", i.source)))?;
@@ -1031,6 +1056,10 @@ async fn run(
     }
     let dated = keep_time && i.modified > 0 && b.set_modified(&temp, i.modified).await.is_ok();
     if temp != i.target {
+        // Something may have been saved under this name while the download ran
+        if i.old.is_none() && b.exists(&i.target).await? {
+            i.target = free_name(b, &i.target, claim).await?
+        }
         b.rename(&temp, &i.target).await?
     }
     if let (Some((h, _)), Some(m)) = (keep, i.kept) {

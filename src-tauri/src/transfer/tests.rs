@@ -417,3 +417,77 @@ async fn a_download_never_replaces_what_came_since() {
     assert_eq!(fs::read_to_string(to.join("f")).unwrap(), "from another download");
     assert_eq!(fs::read_to_string(to.join("f (1)")).unwrap(), "mine");
 }
+
+async fn grown(p: &Path, n: u64) {
+    while fs::metadata(p).map_or(0, |m| m.len()) < n {
+        tokio::time::sleep(Duration::from_millis(5)).await
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn starting_a_skipped_file_asks_again() {
+    let d = tempfile::tempdir().unwrap();
+    let to = d.path().join("to");
+    fs::create_dir(&to).unwrap();
+    let f = d.path().join("f");
+    fs::write(&f, "new").unwrap();
+    fs::write(to.join("f"), "old").unwrap();
+    let q = queue();
+    q.add("", "", vec![pick(&f, false)], to.to_str().unwrap(), Rule::Ask).await.unwrap();
+    let id = *settle(&q).await.keys().next().unwrap();
+    q.resolve(&[id], Rule::Skip);
+    q.start(&[id]);
+    assert_eq!(settle(&q).await[&id].state, State::Asking);
+    // Closing the question stops the file
+    q.stop(&[id]);
+    q.start(&[id]);
+    assert_eq!(settle(&q).await[&id].state, State::Asking);
+    assert_eq!(fs::read_to_string(to.join("f")).unwrap(), "old");
+    q.resolve(&[id], Rule::Replace);
+    settle(&q).await;
+    assert_eq!(fs::read_to_string(to.join("f")).unwrap(), "new");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopped_file_never_continues_in_the_data_of_another() {
+    let d = tempfile::tempdir().unwrap();
+    let (one, two, to) = (d.path().join("1"), d.path().join("2"), d.path().join("to"));
+    for p in [&one, &two, &to] {
+        fs::create_dir(p).unwrap()
+    }
+    fs::write(one.join("f"), vec![b'1'; 12 << 20]).unwrap();
+    fs::write(two.join("f"), vec![b'2'; 12 << 20]).unwrap();
+    let q = queue();
+    q.configure(3, 8 << 20, true);
+    let mut ids = vec![];
+    for (dir, n) in [(&one, 7 << 20), (&two, 4 << 20)] {
+        q.add("", "", vec![pick(&dir.join("f"), false)], to.to_str().unwrap(), Rule::Ask).await.unwrap();
+        let id = *q.inner.lock().unwrap().items.last_key_value().unwrap().0;
+        tokio::time::sleep(Duration::from_millis(100)).await; // the second one empties the partial file first
+        grown(&to.join("f.devqn.part"), n).await;
+        q.stop(&[id]);
+        settle(&q).await;
+        ids.push(id);
+    }
+    q.configure(3, 0, true);
+    q.start(&ids[..1]);
+    assert_eq!(settle(&q).await[&ids[0]].state, State::Done);
+    assert!(fs::read(to.join("f")).unwrap() == vec![b'1'; 12 << 20]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_that_appears_during_a_download_is_kept() {
+    let d = tempfile::tempdir().unwrap();
+    let to = d.path().join("to");
+    fs::create_dir(&to).unwrap();
+    let f = d.path().join("f");
+    fs::write(&f, vec![b'1'; 4 << 20]).unwrap();
+    let q = queue();
+    q.configure(1, 4 << 20, true);
+    q.add("", "", vec![pick(&f, false)], to.to_str().unwrap(), Rule::Ask).await.unwrap();
+    grown(&to.join("f.devqn.part"), 1).await;
+    fs::write(to.join("f"), "mine").unwrap();
+    assert!(settle(&q).await.values().all(|i| i.state == State::Done));
+    assert_eq!(fs::read_to_string(to.join("f")).unwrap(), "mine");
+    assert_eq!(fs::metadata(to.join("f (1)")).unwrap().len(), 4 << 20);
+}

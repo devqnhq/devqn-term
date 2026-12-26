@@ -8,6 +8,9 @@ Read this before changing how targets are chosen or compared.
   round, two downloads take the same number.
 - **Something is there already:** uploads and downloads ask in the same window, unless the user chose an answer for all in
   the settings.
+- **Starting is not agreeing:** a skipped file, or one whose question was closed, asks again when it is started (`agreed`).
+- **It may appear later:** a download looks at its target when it starts and again before it takes its final name. If
+  something came meanwhile, it gets a number.
 - **Upper and lower case:** Windows and its servers do not tell "A.txt" from "a.txt". `Names` keeps both spellings and
   asks the server (`caseless`). If that cannot be found out, as in `/`, it assumes they are the same: two names too many
   are better than one file too few.

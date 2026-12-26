@@ -14,6 +14,9 @@ Fixes for cases where a file could be lost or damaged:
   synchronizing no longer take them for missing
 - Windows servers do not tell "A.txt" from "a.txt". Uploads ask before replacing such a file, and two new files with
   such names both arrive, one as "a (1).txt". The same goes for downloads to Windows
+- Starting a skipped file again asks again instead of replacing what is there
+- A stopped transfer never continues in what another one wrote under the same name
+- A file you save under the name of a running download is kept, and the download gets a number
 - New file and rename never replace an existing file, also when the list on screen is old
 - Starting the app twice shows the window that is open. Two windows could overwrite each other's sessions and history
 - Clearing the history while files are on their way no longer breaks the rest of them

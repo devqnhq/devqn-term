@@ -9,6 +9,8 @@ Read this before changing `run` in `transfer.rs`. The danger is a file made of t
   - `foreign`: size of what was at the target before us. While it is still that size, there is nothing to continue
   - `wrote`: how much we may have written at most. A longer file is not ours
   - `adopted`: the user chose to continue their own partial file. That is allowed once
+- When another transfer starts writing to the same target, `take_over` makes the stopped ones forget all of this. They
+  start over, and removing them deletes nothing.
 - `SLACK` (1 MB) is what SFTP may have written but not yet counted. Without it, a paused transfer starts over each time.
 - If the size or time of the source changed, start over.
 - At the end the sizes are compared. A source that grew, like a log, is fine. One that shrank is an error.
