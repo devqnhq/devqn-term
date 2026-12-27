@@ -315,6 +315,60 @@ export const steps = (feature, ctx, A, connect, D) => {
     await app.click('Delete');
     await until(() => remote(`ls ${R}/sync`) === 'renamed\nsame\n', 'both folders to be equal');
   });
+  feature(A, 'synchronizing keeps what changed while it was copying', async ({ app }) => {
+    sh(`mkdir -p ${L}/late; head -c 40000000 /dev/urandom > ${L}/late/new`);
+    remote(`mkdir -p ${R}/late; cd ${R}/late; echo 1 > back; echo 2 > edited; echo 3 > old`);
+    await app.go(0, L + '/late');
+    await app.go(1, R + '/late');
+    const limit = on =>
+      app.js(
+        `const s = document.querySelectorAll('.queue select')[1]; s.selectedIndex = arguments[0] ? [...s.options].findIndex(o => /^10(\\.0)? MB/.test(o.text)) : 0; s.dispatchEvent(new Event('change', { bubbles: true }))`,
+        on
+      );
+    await limit(true);
+    try {
+      await app.click('Synchronize');
+      await app.fill('Also delete', true);
+      await app.click('Compare');
+      await app.sees('edited');
+      await app.js(`[...top().querySelectorAll('button.main')].at(-1).click()`);
+      await app.click('Delete');
+      await sleep(1000);
+      await app.click('Pause');
+      // Still copying. One file is now at the source too, and one is not what the person agreed to delete
+      sh(`echo 1 > ${L}/late/back`);
+      remote(`echo longer > ${R}/late/edited`);
+    } finally {
+      await limit(false);
+      if (await app.js(`return !!button('Continue', document)`)) await app.click('Continue');
+    }
+    await until(() => !remote(`ls ${R}/late`).split('\n').includes('old'), 'the old file to be deleted', 30000);
+    assert.equal(remote(`ls ${R}/late`), 'back\nedited\nnew\n');
+    await app.sees('Some items were not deleted');
+    await app.click('Close');
+    await app.go(0, L + '/sync');
+    await app.go(1, R + '/sync');
+  });
+  feature(A, 'synchronizing deletes nothing when it cannot compare again', async ({ app }) => {
+    sh(`mkdir -p ${L}/away`);
+    remote(`mkdir -p ${R}/away; echo 1 > ${R}/away/old`);
+    await app.go(0, L + '/away');
+    await app.go(1, R + '/away');
+    await app.click('Synchronize');
+    await app.fill('Also delete', true);
+    await app.click('Compare');
+    await app.sees('1 to delete');
+    sh(`rmdir ${L}/away`);
+    await app.js(`[...top().querySelectorAll('button.main')].at(-1).click()`);
+    await app.click('Delete');
+    await app.sees('Nothing was deleted');
+    await app.click('Close');
+    assert.equal(remote(`ls ${R}/away`), 'old\n');
+    await app.go(0, L + '/sync');
+    await app.go(1, R + '/sync');
+    remote(`rm -r ${R}/late ${R}/away`); // the next tests look for files that must be in sight
+    sh(`rm -r ${L}/late`);
+  });
   feature(A, 'auto upload: saving here puts it on the server', async ({ app }) => {
     await app.click('Auto upload');
     await sleep(400);

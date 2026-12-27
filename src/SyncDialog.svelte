@@ -68,8 +68,9 @@
     )
       return;
     // The dialog is gone soon, so remember what it stood for
-    const [target, remove] = [to, gone.map(c => ({ path: c.target, name: c.name, dir: c.dir }))];
-    const [tab, path, count] = [to.tab, to.path, copies.length];
+    const [target, remove, count] = [to, gone, copies.length];
+    const [tab, path] = [to.tab, to.path];
+    const folders = { from: from.tab, to: tab, source: from.path, target: path };
     const added = transfer(
       from.tab,
       to.tab,
@@ -86,9 +87,31 @@
         t('Nothing was deleted'),
         t('Not every file arrived at the target. Compare the folders again when they have.')
       );
-    await target.run(t('Deleting...'), async () => {
-      await removeFrom(tab, remove);
+    await target.run(t('Comparing...'), async () => {
+      // Copying can take hours. Only what is still extra, and still what the person agreed to delete, may go
+      let now: Change[];
+      try {
+        now = await invoke<Change[]>('fs_compare', { id: crypto.randomUUID(), ...folders });
+      } catch (e) {
+        return void ui.alert(t('Nothing was deleted'), String(e));
+      }
+      target.say(t('Deleting...'));
+      const still = new Map(now.filter(c => c.kind === 'extra').map(c => [c.target, c]));
+      const same = remove.filter(c => {
+        const n = still.get(c.target);
+        return n && n.dir === c.dir && n.size === c.size && n.old_modified === c.old_modified;
+      });
+      if (same.length)
+        await removeFrom(
+          tab,
+          same.map(c => ({ path: c.target, name: c.name, dir: c.dir }))
+        );
       if (target.tab === tab && target.path === path) await target.load(path);
+      if (same.length < remove.length)
+        ui.alert(
+          t('Some items were not deleted'),
+          t('{0} items changed since you compared the folders. Compare them again.', remove.length - same.length)
+        );
     });
   }
   onMount(() => () => {

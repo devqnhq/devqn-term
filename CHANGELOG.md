@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Synchronizing with "also delete" compares the folders again before it deletes. Extra files that changed, or came
+  back at the source, while others were being copied are kept
 - FTP: after a search or comparison was stopped or failed, the next action no longer takes the old answer of the server
   for its own
 

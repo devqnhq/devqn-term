@@ -17,6 +17,8 @@ Code: `files.rs`, `ftp.rs`, `transfer.rs`, `watch.rs`, `edit.rs`.
 ## Synchronizing
 
 - "Also delete" runs only after `Queue::arrived` says that every file of the batch arrived.
+- It then compares again, and deletes only what is still extra with the same size and time. Copying can take hours.
+  For a folder it only notices what was added, removed or renamed directly inside it, not a file edited in there.
 - Comparing uses `list_all`, which fails if a list can only be read in part. A file missing from a list would be deleted
   on the other side.
 
