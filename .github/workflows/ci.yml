@@ -70,9 +70,7 @@ jobs:
       # Libraries are compiled once and kept, so later runs compile the app only
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with: { workspaces: src-tauri, cache-on-failure: true }
-      # Does not stop a release yet: test programs may lack the manifest that Tauri gives the app on Windows
       - run: cargo test --lib --test ftp_lines --locked --manifest-path src-tauri/Cargo.toml
-        continue-on-error: true
       - run: npx tauri build --bundles nsis
       # The same name every time, so that links to the latest version keep working
       - run: Move-Item src-tauri/target/release/bundle/nsis/*.exe DevQN-Term-setup.exe
