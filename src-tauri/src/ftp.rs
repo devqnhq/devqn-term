@@ -43,6 +43,8 @@ pub struct Ftp {
     trust: Arc<TrustStore>,
     ask: AskFn,
     conn: Option<AsyncRustlsFtpStream>,
+    /// A command was sent and nobody waited for its answer, so the next command would read that one as its own.
+    midway: bool,
     data: Data,
     way: Way,
     /// `way` has worked once. Until then a failed listing tries the next one.
@@ -301,6 +303,7 @@ impl Ftp {
             trust,
             ask,
             conn: None,
+            midway: false,
             data: Data::default(),
             way: WAYS[0],
             settled: false,
@@ -414,16 +417,34 @@ impl Ftp {
         Ok(c)
     }
 
+    /// Runs commands to the end. Whoever waits for them may stop waiting, for example when a search is stopped. Then
+    /// the answers are still on their way, and the connection must not be used again.
+    async fn whole<T>(&mut self, f: impl AsyncFnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        self.clean();
+        self.midway = true;
+        let r = f(self).await;
+        self.midway = false;
+        r
+    }
+    fn clean(&mut self) {
+        if std::mem::take(&mut self.midway) {
+            self.conn = None;
+            // Or the server may still count the old connection when we sign in again
+            *self.data.lock().unwrap() = None
+        }
+    }
+
     async fn live(&mut self) -> Result<&mut AsyncRustlsFtpStream> {
-        let ok = match &mut self.conn {
-            // Asking first costs a round trip, which is felt when opening folders
-            Some(_) if self.used.is_some_and(|t| t.elapsed() < Duration::from_secs(15)) => true,
+        let again = self.conn.is_some();
+        // Asking first costs a round trip, which is felt when opening folders
+        if !self.used.is_some_and(|t| t.elapsed() < Duration::from_secs(15))
+            && let Some(mut c) = self.conn.take()
             // Routers forget idle connections without a word, so do not wait long for the answer
-            Some(c) => matches!(timeout(WAIT, c.noop()).await, Ok(Ok(_))),
-            None => false,
-        };
-        if !ok {
-            let again = self.conn.take().is_some();
+            && matches!(timeout(WAIT, c.noop()).await, Ok(Ok(_)))
+        {
+            self.conn = Some(c)
+        }
+        if self.conn.is_none() {
             let mut tries = 0;
             while let Err(e) = self.connect().await {
                 tries += 1;
@@ -442,11 +463,14 @@ impl Ftp {
     }
 
     pub async fn real(&mut self, path: &str) -> Result<String> {
-        let c = self.live().await?;
-        if path != "." {
-            c.cwd(safe(path)?).await.map_err(|e| anyhow!(t!("Cannot open {0}: {1}", path, said(&e))))?
-        }
-        Ok(c.pwd().await?)
+        self.whole(async |f| {
+            let c = f.live().await?;
+            if path != "." {
+                c.cwd(safe(path)?).await.map_err(|e| anyhow!(t!("Cannot open {0}: {1}", path, said(&e))))?
+            }
+            Ok(c.pwd().await?)
+        })
+        .await
     }
 
     async fn lines(&mut self, dir: &str) -> Result<Vec<String>> {
@@ -513,6 +537,9 @@ impl Ftp {
 
     pub async fn list(&mut self, dir: &str) -> Result<Vec<Entry>> {
         safe(dir)?;
+        self.whole(async |f| f.list_now(dir).await).await
+    }
+    async fn list_now(&mut self, dir: &str) -> Result<Vec<Entry>> {
         let mut got = self.lines(dir).await;
         if !self.settled {
             for (i, w) in WAYS[1..].iter().enumerate() {
@@ -565,13 +592,16 @@ impl Ftp {
     /// `None` when the server does not know the file or cannot tell its size.
     pub async fn size(&mut self, path: &str) -> Result<Option<u64>> {
         safe(path)?;
-        Ok(self.live().await?.size(path).await.ok().map(|n| n as u64))
+        self.whole(async |f| Ok(f.live().await?.size(path).await.ok().map(|n| n as u64))).await
     }
     pub async fn set_modified(&mut self, path: &str, secs: u64) -> Result<()> {
         safe(path)?;
         let time = jiff::Timestamp::from_second(secs as i64)?.strftime("%Y%m%d%H%M%S").to_string();
-        self.live().await?.custom_command(format!("MFMT {time} {path}"), &[Status::File]).await?;
-        Ok(())
+        self.whole(async |f| {
+            f.live().await?.custom_command(format!("MFMT {time} {path}"), &[Status::File]).await?;
+            Ok(())
+        })
+        .await
     }
     /// Another connection to the same server, for a transfer next to this one.
     pub fn encrypted(&self) -> bool {
@@ -583,6 +613,7 @@ impl Ftp {
             trust: self.trust.clone(),
             ask: self.ask.clone(),
             conn: None,
+            midway: false,
             data: Data::default(),
             way: self.way,
             settled: self.settled,
@@ -604,6 +635,7 @@ impl Ftp {
         p: &Progress<'_>,
     ) -> Result<()> {
         safe(path)?;
+        self.clean();
         self.talk.reset(false);
         let mut luck = Luck::new();
         loop {
@@ -678,6 +710,7 @@ impl Ftp {
         p: &Progress<'_>,
     ) -> Result<()> {
         safe(path)?;
+        self.clean();
         self.talk.reset(true);
         let mut luck = Luck::new();
         loop {
@@ -707,30 +740,36 @@ impl Ftp {
 
     pub async fn mkdir(&mut self, p: &str) -> Result<()> {
         safe(p)?;
-        Ok(self.live().await?.mkdir(p).await?)
+        self.whole(async |f| Ok(f.live().await?.mkdir(p).await?)).await
     }
     pub async fn rm(&mut self, p: &str, dir: bool) -> Result<()> {
         safe(p)?;
-        let c = self.live().await?;
-        if dir {
-            c.rmdir(p).await?
-        } else {
-            c.rm(p).await?
-        }
-        Ok(())
+        self.whole(async |f| {
+            let c = f.live().await?;
+            if dir {
+                c.rmdir(p).await?
+            } else {
+                c.rm(p).await?
+            }
+            Ok(())
+        })
+        .await
     }
     pub async fn rename(&mut self, a: &str, b: &str) -> Result<()> {
         safe(a)?;
         safe(b)?;
-        Ok(self.live().await?.rename(a, b).await?)
+        self.whole(async |f| Ok(f.live().await?.rename(a, b).await?)).await
     }
     pub async fn chmod(&mut self, p: &str, mode: u32) -> Result<()> {
         safe(p)?;
-        self.live()
-            .await?
-            .site(format!("CHMOD {mode:o} {p}"))
-            .await
-            .map_err(|e| anyhow!(t!("The server refused to change permissions: {0}", e)))?;
-        Ok(())
+        self.whole(async |f| {
+            f.live()
+                .await?
+                .site(format!("CHMOD {mode:o} {p}"))
+                .await
+                .map_err(|e| anyhow!(t!("The server refused to change permissions: {0}", e)))?;
+            Ok(())
+        })
+        .await
     }
 }

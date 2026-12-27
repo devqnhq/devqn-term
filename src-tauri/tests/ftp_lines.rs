@@ -26,6 +26,9 @@ async fn serve(s: TcpStream) -> std::io::Result<()> {
             "PWD" => format!("257 \"{dir}\""),
             "CWD" => {
                 dir = arg.into();
+                if dir == "/far" {
+                    sleep(Duration::from_millis(900)).await
+                }
                 "250 ok".into()
             }
             "SIZE" => match arg {
@@ -75,8 +78,7 @@ async fn serve(s: TcpStream) -> std::io::Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn slow_empty_and_late_data_are_told_apart() {
+async fn open(d: &tempfile::TempDir) -> Fs {
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = l.local_addr().unwrap().port();
     tokio::spawn(async move {
@@ -84,10 +86,15 @@ async fn slow_empty_and_late_data_are_told_apart() {
             tokio::spawn(serve(s));
         }
     });
-    let d = tempfile::tempdir().unwrap();
     let login = Login { host: "127.0.0.1".into(), port, user: "u".into(), password: "p".into(), tls: false, via: None };
     let f = Ftp::open(login, Arc::new(TrustStore::new(d.path())), Arc::new(|_, _, _, _| None)).await.unwrap();
-    let f = Fs::Ftp(Arc::new(tokio::sync::Mutex::new(f)));
+    Fs::Ftp(Arc::new(tokio::sync::Mutex::new(f)))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn slow_empty_and_late_data_are_told_apart() {
+    let d = tempfile::tempdir().unwrap();
+    let f = open(&d).await;
     let wait = Duration::from_secs(20);
     assert_eq!(timeout(wait, f.read_bytes("/empty", 100)).await.unwrap().unwrap(), b"");
     assert_eq!(timeout(wait, f.read_bytes("/slow", 100)).await.unwrap().unwrap(), b"hello");
@@ -99,4 +106,18 @@ async fn slow_empty_and_late_data_are_told_apart() {
     // Shown as empty, but never taken for certain
     assert!(timeout(wait * 2, f.list("/nothing")).await.unwrap().unwrap().is_empty());
     assert!(timeout(wait * 2, f.list_all("/nothing")).await.unwrap().is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_nobody_waited_for_is_not_taken_for_the_next_one() {
+    let d = tempfile::tempdir().unwrap();
+    let f = open(&d).await;
+    let wait = Duration::from_secs(20);
+    // Stopping a search does this, and so does comparing when the other side fails
+    assert!(timeout(Duration::from_millis(300), f.list("/far")).await.is_err());
+    assert_eq!(timeout(wait, f.real("/b")).await.unwrap().unwrap(), "/b");
+    assert!(timeout(Duration::from_millis(300), f.list("/far")).await.is_err());
+    assert_eq!(timeout(wait, f.list_all("/c")).await.unwrap().unwrap()[0].path, "/c/hello.txt");
+    assert!(timeout(Duration::from_millis(300), f.list("/far")).await.is_err());
+    assert_eq!(timeout(wait, f.read_bytes("/slow", 100)).await.unwrap().unwrap(), b"hello");
 }

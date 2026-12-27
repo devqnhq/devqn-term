@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- FTP: after a search or comparison was stopped or failed, the next action no longer takes the old answer of the server
+  for its own
+
 ## 1.10.1
 
 Fixes for cases where a file could be lost or damaged:
