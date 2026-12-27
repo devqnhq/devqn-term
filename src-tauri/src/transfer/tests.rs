@@ -11,7 +11,9 @@ async fn settle(q: &Arc<Queue>) -> BTreeMap<u64, Item> {
     for _ in 0..600 {
         {
             let i = q.inner.lock().unwrap();
-            if i.active.is_empty() && i.waiting.is_empty() {
+            // A finished file leaves `active` a moment before it is marked as done
+            let marked = i.items.values().all(|i| i.state != State::Active);
+            if marked && i.active.is_empty() && i.waiting.is_empty() {
                 return i.items.clone();
             }
         }
