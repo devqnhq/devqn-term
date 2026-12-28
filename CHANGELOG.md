@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Session list: while you drag, the name follows the pointer, what moves is faded, and the folder or place it would go to
+  is marked
 - Looking for a new version without a network, or when GitHub does not answer, says so in plain words
 
 ## 1.10.3

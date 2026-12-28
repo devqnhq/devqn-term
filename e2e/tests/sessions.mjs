@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
-import { assert, closeAll, node, nodeMenu, online, open, session, sh, tabMenu, tabs, until } from './common.mjs';
+import { App } from '../app.mjs';
+import { assert, closeAll, node, nodeMenu, online, open, session, sh, sleep, tabMenu, tabs, until } from './common.mjs';
 
 export default (feature, ctx) => {
   const A = 'Sessions';
@@ -78,6 +79,32 @@ export default (feature, ctx) => {
     const s = saved().Sessions;
     const x = s.find(n => n.Name === 'Máy kế toán');
     assert(x.Note === 'tầng hai' && x.Opt.color && s.some(n => n.Kind === 'Folder' && n.Name === 'Công ty'));
+  });
+  feature(A, 'dragging shows what moves and where it would go', async ({ app }) => {
+    const from = await app.middle(node('Máy kế toán'));
+    const move = async to => {
+      await app.mouse(App.to(...to), App.to(to[0] + 1, to[1]));
+      await sleep(100);
+      return app.js(`const names = c => [...document.querySelectorAll('.tree .' + c)].map(x => x.innerText.trim()).join();
+        return { ghost: document.querySelector('.ghost')?.innerText.trim(), moved: names('moved'), into: names('into'),
+          before: names('before'), top: !!document.querySelector('.tree.outside') }`);
+    };
+    const idle = { ghost: null, moved: '', into: '', before: '', top: false };
+    const held = { ...idle, ghost: 'Máy kế toán', moved: 'Máy kế toán' };
+    const before = JSON.stringify(saved().Sessions);
+    await app.mouse(App.to(...from), App.down());
+    assert.deepEqual(await move([from[0] + 2, from[1]]), idle, 'a click is not a drag');
+    const folder = await app.middle(node('Công ty'));
+    assert.deepEqual(await move(folder), { ...held, into: 'Công ty' });
+    await app.shot(`${ctx.out}/drag.png`);
+    assert.deepEqual(await move(await app.middle(node('web'))), { ...held, before: 'web' });
+    const b = await app.box(`return document.querySelector('.tree')`);
+    assert.deepEqual(await move([b[0] + 80, b[1] + b[3] - 60]), { ...held, top: true });
+    assert.deepEqual(await move(from), held, 'it cannot go into itself');
+    await app.mouse(App.up());
+    await sleep(300);
+    assert.deepEqual(await move(from), idle, 'nothing is left after the drop');
+    assert.equal(JSON.stringify(saved().Sessions), before);
   });
   feature(A, 'drag into a folder, select several, delete with the keyboard', async ({ app }) => {
     await app.drag(await app.middle(node('Máy kế toán')), await app.middle(node('Công ty')));

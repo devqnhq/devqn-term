@@ -749,17 +749,4 @@
   .menu {
     min-width: 230px;
   }
-  .ghost {
-    position: fixed;
-    z-index: 60;
-    background: var(--deep);
-    color: #fff;
-    padding: 3px 10px;
-    border-radius: 6px;
-    pointer-events: none;
-    max-width: 260px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
 </style>

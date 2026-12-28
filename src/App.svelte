@@ -184,28 +184,40 @@
   const openFiles = (n: Node) => openTab({ ...($state.snapshot(n) as Node), Kind: 'Sftp' });
 
   // Pointer based: Tauri reserves HTML5 drag and drop for files dropped on the window
-  let over = $state(''),
-    dragging: { node: Node; x: number; y: number; on: boolean } | null = null;
+  let grabbed: { node: Node; x: number; y: number } | null = null;
+  /** `ids` has everything that moves, also what is inside a folder. `over` is empty where it cannot be dropped. */
+  let carried = $state.raw<{
+    nodes: Node[];
+    ids: Set<string>;
+    x: number;
+    y: number;
+    over: string;
+    top: boolean;
+  } | null>(null);
   const nodeAt = (e: PointerEvent) =>
     document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-node]')?.dataset.node ?? '';
   function grab(e: PointerEvent, node: Node) {
-    if (e.button === 0 && !q) dragging = { node, x: e.clientX, y: e.clientY, on: false };
+    if (e.button === 0 && !q) grabbed = { node, x: e.clientX, y: e.clientY };
   }
   function moving(e: PointerEvent) {
-    if (!dragging || (!dragging.on && Math.hypot(e.clientX - dragging.x, e.clientY - dragging.y) < 6)) return;
-    dragging.on = true;
-    over = nodeAt(e);
+    // The button was released where the window could not see it
+    if (!e.buttons) grabbed = carried = null;
+    if (!grabbed || (!carried && Math.hypot(e.clientX - grabbed.x, e.clientY - grabbed.y) < 6)) return;
+    const { node } = grabbed;
+    const nodes = carried?.nodes ?? (app.picked.includes(node.Id) ? chosen() : [node]);
+    const ids = carried?.ids ?? new Set([...walk(nodes)].map(n => n.Id));
+    const hit = nodeAt(e);
+    const top = !hit && !!document.elementFromPoint(e.clientX, e.clientY)?.closest('.tree');
+    carried = { nodes, ids, x: e.clientX, y: e.clientY, over: ids.has(hit) ? '' : hit, top };
   }
   function dropped(e: PointerEvent) {
-    const d = dragging;
-    dragging = null;
-    over = '';
-    if (!d?.on || !document.elementFromPoint(e.clientX, e.clientY)?.closest('.tree')) return;
+    const d = carried;
+    grabbed = carried = null;
+    if (!d || !document.elementFromPoint(e.clientX, e.clientY)?.closest('.tree')) return;
     const hit = byId(nodeAt(e));
-    const moved = app.picked.includes(d.node.Id) ? chosen() : [d.node];
-    if (hit && [...walk(moved)].some(n => n.Id === hit.Id)) return;
+    if (hit && d.ids.has(hit.Id)) return;
     const to = !hit ? app.sessions : hit.Kind === 'Folder' ? hit.Children : ownerOf(hit.Id)!;
-    const nodes = moved.map(take).filter(n => n !== undefined);
+    const nodes = d.nodes.map(take).filter(n => n !== undefined);
     to.splice(hit && hit.Kind !== 'Folder' ? to.findIndex(x => x.Id === hit.Id) : to.length, 0, ...nodes);
     if (hit?.Kind === 'Folder') hit.IsExpanded = true;
     save();
@@ -605,6 +617,9 @@
         {t('Stop and save')}
       </button>
     </div>{/if}
+  {#if carried}<div class="ghost" style:left="{carried.x + 14}px" style:top="{carried.y + 10}px">
+      {carried.nodes.length > 1 ? t('{0} items', carried.nodes.length) : carried.nodes[0].Name}
+    </div>{/if}
   <div class="body">
     <aside style:width="{settings.sidebar}px">
       <input
@@ -619,7 +634,7 @@
         }}
       />
       <div
-        class="tree"
+        class={['tree', { carrying: carried, outside: carried?.top }]}
         role="tree"
         tabindex="-1"
         onkeydown={treeKeys}
@@ -630,7 +645,13 @@
           }
         }}
       >
-        <Tree list={shown} {over} ongrab={grab} onmenu={(e, node) => openMenu(e, { kind: 'node', node })} />
+        <Tree
+          list={shown}
+          over={carried?.over ?? ''}
+          moved={carried?.ids}
+          ongrab={grab}
+          onmenu={(e, node) => openMenu(e, { kind: 'node', node })}
+        />
         {#if q && !shown.length}<p class="empty">{t('No session matches.')}</p>
         {:else if !shown.length}<div class="start">
             <p>{t('No sessions yet. Create one, or bring them over from MobaXterm, PuTTY, mRemoteNG and others.')}</p>
@@ -985,6 +1006,13 @@
     flex: 1;
     overflow: auto;
     padding: 0 6px;
+  }
+  .carrying {
+    cursor: grabbing;
+  }
+  .outside {
+    box-shadow: inset 0 0 0 2px var(--teal);
+    border-radius: 6px;
   }
   .tree > p,
   .start {

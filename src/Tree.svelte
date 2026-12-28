@@ -9,12 +9,16 @@
     list,
     depth = 0,
     over,
+    moved,
     onmenu,
     ongrab
   }: {
     list: Node[];
     depth?: number;
+    /** Where a drop would go: into this folder, or before this session. */
     over: string;
+    /** What is being dragged. */
+    moved?: Set<string>;
     onmenu: (e: MouseEvent, n: Node) => void;
     ongrab: (e: PointerEvent, n: Node) => void;
   } = $props();
@@ -28,7 +32,15 @@
 
 {#each list as n (n.Id)}
   <div
-    class={['item', { sel: app.picked.includes(n.Id), over: over === n.Id }]}
+    class={[
+      'item',
+      {
+        sel: app.picked.includes(n.Id),
+        moved: moved?.has(n.Id),
+        into: over === n.Id && n.Kind === 'Folder',
+        before: over === n.Id && n.Kind !== 'Folder'
+      }
+    ]}
     data-node={n.Id}
     style:padding-left="{8 + depth * 15}px"
     role="treeitem"
@@ -65,7 +77,14 @@
     <span class="name">{n.Name}</span>
     {#if n.Opt.color}<i style:background={colors[n.Opt.color]}></i>{/if}
   </div>
-  {#if n.Kind === 'Folder' && n.IsExpanded}<Self list={n.Children} depth={depth + 1} {over} {onmenu} {ongrab} />{/if}
+  {#if n.Kind === 'Folder' && n.IsExpanded}<Self
+      list={n.Children}
+      depth={depth + 1}
+      {over}
+      {moved}
+      {onmenu}
+      {ongrab}
+    />{/if}
 {/each}
 
 <style>
@@ -83,8 +102,19 @@
   .sel:hover {
     background: var(--raise);
   }
-  .over {
-    box-shadow: inset 0 0 0 2px var(--teal);
+  .moved {
+    opacity: 0.4;
+  }
+  .into,
+  .into:hover {
+    background: var(--deep);
+    color: #fff;
+  }
+  .into .chev {
+    color: inherit;
+  }
+  .before {
+    box-shadow: inset 0 2px 0 var(--teal);
   }
   .item:focus-visible {
     outline-offset: -2px;

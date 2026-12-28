@@ -249,6 +249,23 @@ dialog .actions {
   font-family: 'Cascadia Mono', 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace;
   font-size: 12.5px;
 }
+/* What is being dragged, next to the pointer */
+.ghost {
+  position: fixed;
+  z-index: 60;
+  background: var(--deep);
+  color: #fff;
+  padding: 3px 10px;
+  border-radius: 6px;
+  pointer-events: none;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  box-shadow:
+    0 0 0 1px var(--teal),
+    0 4px 12px #0006;
+}
 @media (prefers-reduced-motion: no-preference) {
   button {
     transition: background 0.12s;
