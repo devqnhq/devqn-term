@@ -68,6 +68,7 @@ Only names, folders, hosts, ports, user names and key paths are read. **Saved pa
 | --- | --- |
 | `Ctrl+Shift+P` | Search everything |
 | `Ctrl+Shift+N` | New session |
+| `Ctrl+Shift+B` | Hide or show the session list |
 | `Ctrl+Tab` | Next tab |
 | `Ctrl+Shift+C` / `V` | Copy / paste |
 | `Ctrl+Shift+F` | Find in the terminal |

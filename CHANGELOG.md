@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A button below the session list moves it to the right of the window, and back
+- The session list can be hidden, with the first button of the toolbar or `Ctrl+Shift+B`
 - Session list: while you drag, the name follows the pointer, what moves is faded, and the folder or place it would go to
   is marked
 - Looking for a new version without a network, or when GitHub does not answer, says so in plain words

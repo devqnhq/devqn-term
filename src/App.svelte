@@ -199,6 +199,12 @@
   function grab(e: PointerEvent, node: Node) {
     if (e.button === 0 && !q) grabbed = { node, x: e.clientX, y: e.clientY };
   }
+  const hideName = $derived(settings.sidebarHidden ? t('Show the session list') : t('Hide the session list'));
+  function hideList() {
+    settings.sidebarHidden = !settings.sidebarHidden;
+    saveSettings();
+  }
+  const sideName = $derived(settings.sidebarRight ? t('Move the list to the left') : t('Move the list to the right'));
   function moving(e: PointerEvent) {
     // The button was released where the window could not see it
     if (!e.buttons) grabbed = carried = null;
@@ -278,6 +284,7 @@
   // ---- Keyboard and command palette ----
   const actions = $derived([
     { name: t('New session'), icon: 'plus', run: create, hint: 'Ctrl+Shift+N' },
+    { name: hideName, icon: 'side', run: hideList, hint: 'Ctrl+Shift+B' },
     ...shells.map(([name, cmd]) => ({
       name: t('Terminal: {0}', t(name)),
       icon: 'ssh',
@@ -301,6 +308,7 @@
     if (document.querySelector('dialog[open], .palette')) return;
     const mod = (e.ctrlKey && e.shiftKey) || e.metaKey;
     if (mod && e.code === 'KeyN') create();
+    else if (mod && e.code === 'KeyB') hideList();
     else if (mod && e.code === 'KeyP') panel = 'palette';
     else if (mod && e.code === 'KeyT') openShell(t(shells[0]?.[0] ?? 'Default shell'), shells[0]?.[1] ?? []);
     else if (mod && e.code === 'KeyW') {
@@ -540,6 +548,14 @@
   </main>
 {:else if app.loaded}
   <div class="top">
+    <button
+      class={['flat', { on: !settings.sidebarHidden }]}
+      data-tip="{hideName} (Ctrl+Shift+B)"
+      aria-label={hideName}
+      onclick={hideList}
+    >
+      <Icon name={settings.sidebarRight ? 'sideRight' : 'side'} size={17} />
+    </button>
     <button class="main" onclick={create} title="Ctrl+Shift+N"><Icon name="plus" /> {t('New session')}</button>
     <button onclick={e => openMenu(e, { kind: 'shells' })}><Icon name="ssh" /> {t('Terminal')}</button>
     <form onsubmit={connectQuick}>
@@ -620,7 +636,7 @@
   {#if carried}<div class="ghost" style:left="{carried.x + 14}px" style:top="{carried.y + 10}px">
       {carried.nodes.length > 1 ? t('{0} items', carried.nodes.length) : carried.nodes[0].Name}
     </div>{/if}
-  <div class="body">
+  <div class={['body', { right: settings.sidebarRight, alone: settings.sidebarHidden }]}>
     <aside style:width="{settings.sidebar}px">
       <input
         class="search"
@@ -658,14 +674,27 @@
             <button class="main" onclick={() => (panel = 'import')}>{t('Import sessions')}</button>
           </div>{/if}
       </div>
-      <div class="count">{t('{0} sessions', sessions.length)}</div>
+      <div class="count">
+        {t('{0} sessions', sessions.length)}
+        <button
+          class="flat"
+          aria-label={sideName}
+          data-tip={sideName}
+          onclick={() => {
+            settings.sidebarRight = !settings.sidebarRight;
+            saveSettings();
+          }}
+        >
+          <Icon name={settings.sidebarRight ? 'side' : 'sideRight'} />
+        </button>
+      </div>
     </aside>
     <div
       class="split"
       onpointerdown={e => {
         const w = settings.sidebar;
         drag(e, d => {
-          settings.sidebar = Math.min(520, Math.max(170, w + d));
+          settings.sidebar = Math.min(520, Math.max(170, settings.sidebarRight ? w - d : w + d));
           saveSettings();
         });
       }}
@@ -993,6 +1022,13 @@
     display: flex;
     min-height: 0;
   }
+  .alone > aside,
+  .alone > .split {
+    display: none;
+  }
+  .body.right {
+    flex-direction: row-reverse;
+  }
   aside {
     display: flex;
     flex-direction: column;
@@ -1022,8 +1058,19 @@
     color: var(--dim);
     margin: 0 0 12px;
   }
+  .count [data-tip]::after {
+    top: auto;
+    bottom: calc(100% + 6px);
+  }
+  .right .count [data-tip]::after {
+    left: auto;
+    right: 0;
+  }
   .count {
-    padding: 6px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 3px 6px 3px 14px;
     color: var(--dim);
     font-size: 12.5px;
     border-top: 1px solid var(--line);

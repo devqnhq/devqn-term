@@ -179,7 +179,7 @@
     if (e.ctrlKey && e.code === 'Tab') return false;
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.code === 'Digit0') return hit(() => zoom(0));
     // Leave the app shortcuts to the window
-    return !(mod && ['KeyN', 'KeyP', 'KeyW', 'KeyT'].includes(e.code)) && e.key !== 'F11';
+    return !(mod && ['KeyN', 'KeyP', 'KeyW', 'KeyT', 'KeyB'].includes(e.code)) && e.key !== 'F11';
   });
   term.onData(data => {
     if (tab.state === 'off') {

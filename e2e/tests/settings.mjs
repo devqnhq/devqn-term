@@ -25,9 +25,64 @@ export default (feature, ctx) => {
     await app.fill('Font size', '14');
     await app.click('Done');
   });
+  feature(A, 'the session list moves to the right, keeps its handle, and stays there', async ({ app }) => {
+    const box = c => app.box(`return document.querySelector('.body > ${c}')`);
+    const left = await box('aside');
+    assert.equal(left[0], 0);
+    await app.click('Move the list to the right');
+    const width = await app.js(`return innerWidth`);
+    const right = await box('aside');
+    assert.equal(Math.round(right[0] + right[2]), width, 'at the right edge');
+    assert.equal((await box('main'))[0], 0, 'the tabs begin at the left edge');
+    const s = await box('.split');
+    assert(s[0] + s[2] <= right[0] + 1, 'the handle is between them');
+    await app.shot(`${ctx.out}/right.png`);
+    await app.drag([s[0] + 2, 400], [s[0] - 98, 400]);
+    const wide = (await box('aside'))[2];
+    assert(Math.abs(wide - right[2] - 100) < 5, `pulling to the left makes it wider: ${right[2]} to ${wide}`);
+    await until(() => settings().sidebarRight && settings().sidebar > left[2] + 90, 'the saved settings');
+    await ctx.stop();
+    app = await ctx.start();
+    await until(async () => (await box('main'))[0] === 0, 'the list on the right after a restart');
+    await app.click('Move the list to the left');
+    assert.equal((await box('aside'))[0], 0);
+    const back = await box('.split');
+    await app.drag([back[0] + 2, 400], [back[0] - 98, 400]);
+    assert(Math.abs((await box('aside'))[2] - left[2]) < 5, 'the handle works the usual way again');
+  });
+  feature(A, 'the session list hides with the button and the keys, and stays hidden', async ({ app }) => {
+    const width = () => app.js(`return document.querySelector('.body > aside').offsetWidth`);
+    const all = () => app.js(`return document.querySelector('.body > main').offsetWidth === innerWidth`);
+    const before = await width();
+    for (const name of ['Hide the session list', 'Move the list to the right']) {
+      const at = await app.box(`return document.querySelector('[aria-label="${name}"]')`);
+      await app.mouse(App.to(at[0] + at[2] / 2, at[1] + at[3] / 2));
+      await sleep(200);
+      const tip = await app.js(
+        `return getComputedStyle(document.querySelector('[aria-label="${name}"]'), '::after').content`
+      );
+      assert(tip.includes(name), `the name shows under the pointer: ${tip}`);
+      await app.shot(`${ctx.out}/tip-${name[0]}.png`);
+    }
+    await app.click('Hide the session list');
+    assert.equal(await width(), 0);
+    assert(await all(), 'the rest takes the whole window');
+    await until(() => settings().sidebarHidden, 'the saved settings');
+    await ctx.stop();
+    app = await ctx.start();
+    await until(all, 'the hidden list after a restart');
+    await app.click('Terminal');
+    await app.js(`document.querySelector('.menu button').click()`);
+    await app.until(() => app.js(`return document.activeElement?.closest('.xterm') !== null`), 'the terminal');
+    await app.press('Ctrl', 'Shift', 'b');
+    await until(async () => (await width()) === before, 'the list, from inside a terminal');
+    await closeAll(app);
+  });
   feature(A, 'tabs come back after a restart, and settings are kept', async ({ app }) => {
     await session(app, { name: 'kept', port: 2299, user: 'tester', password: 'test123' }, 'Save and connect');
-    await sleep(600);
+    // Asked only when no test before this one trusted the server
+    const known = () => app.js(`return !!document.querySelector('.tab i.on')`);
+    await until(async () => (await app.has('SHA256:')) || (await known()), 'the question or the connection');
     if (await app.has('SHA256:')) await app.click('Trust and connect');
     await online(app, 'kept');
     await sleep(500);

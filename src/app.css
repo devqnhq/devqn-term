@@ -249,6 +249,28 @@ dialog .actions {
   font-family: 'Cascadia Mono', 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace;
   font-size: 12.5px;
 }
+/* The name of a button that is only a picture. The one of the system comes late, and not on every computer */
+[data-tip] {
+  position: relative;
+}
+[data-tip]:hover::after,
+[data-tip]:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 6px);
+  left: 0;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: var(--raise);
+  color: var(--ink);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 4px 12px #0006;
+  font-size: 12.5px;
+  white-space: nowrap;
+  pointer-events: none;
+}
 /* What is being dragged, next to the pointer */
 .ghost {
   position: fixed;

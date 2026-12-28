@@ -147,6 +147,9 @@ export interface Settings {
   snippets: Snippet[];
   openTabs: string[];
   sidebar: number;
+  /** The session list is on the right of the window. */
+  sidebarRight: boolean;
+  sidebarHidden: boolean;
   showHidden: boolean;
   /** Files transferred at the same time. */
   transferMax: number;

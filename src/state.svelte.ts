@@ -18,6 +18,8 @@ export const defaults: Settings = {
   snippets: [],
   openTabs: [],
   sidebar: 265,
+  sidebarRight: false,
+  sidebarHidden: false,
   showHidden: true,
   transferMax: 3,
   transferLimit: 0,
