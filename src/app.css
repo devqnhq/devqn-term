@@ -249,17 +249,13 @@ dialog .actions {
   font-family: 'Cascadia Mono', 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace;
   font-size: 12.5px;
 }
-/* The name of a button that is only a picture. The one of the system comes late, and not on every computer */
-[data-tip] {
-  position: relative;
-}
-[data-tip]:hover::after,
-[data-tip]:focus-visible::after {
-  content: attr(data-tip);
-  position: absolute;
-  z-index: 60;
-  top: calc(100% + 6px);
-  left: 0;
+/* The name of what is under the pointer, see tips.ts */
+.tip {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  border: 0;
+  max-width: 420px;
   padding: 4px 9px;
   border-radius: 6px;
   background: var(--raise);
@@ -268,7 +264,8 @@ dialog .actions {
     0 0 0 1px var(--line),
     0 4px 12px #0006;
   font-size: 12.5px;
-  white-space: nowrap;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
   pointer-events: none;
 }
 /* What is being dragged, next to the pointer */

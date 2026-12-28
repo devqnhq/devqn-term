@@ -550,7 +550,7 @@
   <div class="top">
     <button
       class={['flat', { on: !settings.sidebarHidden }]}
-      data-tip="{hideName} (Ctrl+Shift+B)"
+      title="{hideName} (Ctrl+Shift+B)"
       aria-label={hideName}
       onclick={hideList}
     >
@@ -679,7 +679,7 @@
         <button
           class="flat"
           aria-label={sideName}
-          data-tip={sideName}
+          title={sideName}
           onclick={() => {
             settings.sidebarRight = !settings.sidebarRight;
             saveSettings();
@@ -1057,14 +1057,6 @@
   .start p {
     color: var(--dim);
     margin: 0 0 12px;
-  }
-  .count [data-tip]::after {
-    top: auto;
-    bottom: calc(100% + 6px);
-  }
-  .right .count [data-tip]::after {
-    left: auto;
-    right: 0;
   }
   .count {
     display: flex;

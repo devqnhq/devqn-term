@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The names of buttons show sooner under the pointer, and also on computers where Windows did not show them
 - A button below the session list moves it to the right of the window, and back
 - The session list can be hidden, with the first button of the toolbar or `Ctrl+Shift+B`
 - Session list: while you drag, the name follows the pointer, what moves is faded, and the folder or place it would go to

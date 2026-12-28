@@ -29,6 +29,7 @@ Read this to find the file to change.
 | Known server keys and certificates | `trust.rs` | |
 | Questions to the user while connecting | `ask.rs` | `AskDialog.svelte` |
 | Translations | `i18n.rs` | `i18n.svelte.ts`, `locales/` |
+| Names of buttons under the pointer | | `tips.ts`, `.tip` in `app.css` |
 
 Other places:
 

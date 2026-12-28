@@ -25,6 +25,49 @@ export default (feature, ctx) => {
     await app.fill('Font size', '14');
     await app.click('Done');
   });
+  feature(A, 'the name of a button shows under the pointer, also in a dialog', async ({ app }) => {
+    const tip = () => app.js(`return document.querySelector('.tip:popover-open')?.innerText ?? ''`);
+    const over = async script => {
+      const [x, y] = await app.middle(script);
+      await app.mouse(App.to(x, y));
+      return [x, y];
+    };
+    const inside = async () => {
+      const [x, y, w, h] = await app.box(`return document.querySelector('.tip')`);
+      const [W, H] = await app.js(`return [innerWidth, innerHeight]`);
+      assert(x >= 0 && y >= 0 && x + w <= W && y + h <= H, `the name is inside the window: ${[x, y, w, h]}`);
+    };
+    for (const name of [
+      'Hide the session list (Ctrl+Shift+B)',
+      'Move the list to the right',
+      'Type into all SSH tabs at once'
+    ]) {
+      await over(`return button('${name}')`);
+      await until(async () => (await tip()) === name, `the name "${name}"`);
+      await inside();
+      await app.shot(`${ctx.out}/tip-${name[0]}.png`);
+    }
+    await app.mouse(App.to(640, 600));
+    await until(async () => (await tip()) === '', 'the name to go');
+    assert.equal(await app.js(`return document.querySelectorAll('[data-tip]').length`), 0, 'every title is back');
+    // A message that ends under the pointer, such as the status of the files, does not come back
+    await over(`return button('Move the list to the right')`);
+    await until(async () => (await tip()) !== '', 'the name to show again');
+    await app.js(`document.querySelector('[data-tip]').title = ''`);
+    await app.mouse(App.to(640, 600));
+    await until(async () => (await tip()) === '', 'the name to go again');
+    const title = `document.querySelector('[aria-label="Move the list to the right"]').title`;
+    assert.equal(await app.js(`return ${title}`), '', 'the old name stays away');
+    await app.js(`${title} = 'Move the list to the right'`);
+    await app.click('New session');
+    const name = 'Show the password';
+    const [x, y] = await over(`return button('${name}')`);
+    await until(async () => (await tip()) === name, `"${name}" above the dialog`);
+    await inside();
+    await app.mouse(App.to(x, y), App.to(5, 5));
+    await until(async () => (await tip()) === '', 'the name in the dialog to go');
+    await app.press('Escape');
+  });
   feature(A, 'the session list moves to the right, keeps its handle, and stays there', async ({ app }) => {
     const box = c => app.box(`return document.querySelector('.body > ${c}')`);
     const left = await box('aside');
@@ -54,16 +97,6 @@ export default (feature, ctx) => {
     const width = () => app.js(`return document.querySelector('.body > aside').offsetWidth`);
     const all = () => app.js(`return document.querySelector('.body > main').offsetWidth === innerWidth`);
     const before = await width();
-    for (const name of ['Hide the session list', 'Move the list to the right']) {
-      const at = await app.box(`return document.querySelector('[aria-label="${name}"]')`);
-      await app.mouse(App.to(at[0] + at[2] / 2, at[1] + at[3] / 2));
-      await sleep(200);
-      const tip = await app.js(
-        `return getComputedStyle(document.querySelector('[aria-label="${name}"]'), '::after').content`
-      );
-      assert(tip.includes(name), `the name shows under the pointer: ${tip}`);
-      await app.shot(`${ctx.out}/tip-${name[0]}.png`);
-    }
     await app.click('Hide the session list');
     assert.equal(await width(), 0);
     assert(await all(), 'the rest takes the whole window');

@@ -33,7 +33,7 @@ const inPage = `
   const own = e => { const c = e.cloneNode(true); c.querySelectorAll('kbd,input,select,textarea,datalist,option').forEach(k => k.remove()); return c.textContent.trim().replace(/\\s+/g, ' '); };
   const button = (text, root = top()) => {
     const all = [...root.querySelectorAll('button,[role=tab],[role=option],summary')].filter(seen);
-    const names = e => [own(e), e.title, e.getAttribute('aria-label') ?? ''];
+    const names = e => [own(e), e.title, e.dataset.tip ?? '', e.getAttribute('aria-label') ?? ''];
     return all.find(e => names(e).includes(text)) ?? all.find(e => names(e).some(n => n.startsWith(text)));
   };
   const field = (text, root = top()) => {

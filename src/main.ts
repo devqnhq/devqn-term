@@ -1,6 +1,7 @@
 import { mount } from 'svelte';
 import './app.css';
 import App from './App.svelte';
+import { tips } from './tips';
 
 // The app is a web page inside a window. Keys that mean something to a browser, above all reloading the page, would
 // drop every connection. Terminals, remote screens and file lists still get them.
@@ -18,4 +19,5 @@ window.addEventListener(
   },
   true
 );
+tips();
 mount(App, { target: document.getElementById('app')! });
