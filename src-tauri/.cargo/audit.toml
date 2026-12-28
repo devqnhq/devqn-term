@@ -1,0 +1,6 @@
+[advisories]
+ignore = [
+  # zbus: Linux only, not in the Windows installer. The Tauri plugins still need zbus 5, the fix is in 6.9.0.
+  # Remove this line when they move to zbus 6.
+  "RUSTSEC-2026-0724",
+]
