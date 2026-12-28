@@ -329,7 +329,15 @@
       <button onclick={find}>{t('Find')}<kbd>Ctrl+Shift+F</kbd></button>
       <hr />
       <button onclick={saveOutput}>{t('Save the output to a file')}</button>
-      <button onclick={() => term.clear()}>{t('Clear the scrollback')}</button>
+      <button
+        onclick={() => {
+          // Otherwise xterm keeps thinking that older lines are being read, and does not follow new output
+          term.scrollToBottom();
+          term.clear();
+        }}
+      >
+        {t('Clear the scrollback')}
+      </button>
       <button
         onclick={() => {
           term.reset();

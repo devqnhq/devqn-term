@@ -129,6 +129,18 @@ export default (feature, ctx) => {
     await until(async () => (await app.rows()).length <= 2, 'an empty terminal');
     await app.focusTerm();
   });
+  feature(A, 'new output is followed after clearing the scrollback from further up', async ({ app }) => {
+    await app.run('clear; seq 1 300; echo filled');
+    await app.shows(/^filled$/);
+    await app.press('Ctrl', 'Shift', 'f');
+    await app.fill('Find:', '150');
+    await app.press('Enter');
+    await until(async () => !(await app.rows()).includes('filled'), 'the older lines');
+    await app.press('Escape');
+    await termMenu(app, 'Clear the scrollback');
+    await app.run('seq 1000 1500; echo newest');
+    await app.shows(/^newest$/);
+  });
   feature(A, 'a lot of output arrives completely', async ({ app }) => {
     await app.run('clear; seq 1 200000 | tail -n 200000; echo the-end');
     await app.shows(/^the-end$/, 0, 40000);

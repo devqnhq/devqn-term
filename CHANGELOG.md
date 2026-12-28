@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Terminal: after clearing the scrollback while reading older lines, new output is followed again
+
 ## 1.10.2
 
 - Synchronizing with "also delete" compares the folders again before it deletes. Extra files that changed, or came
