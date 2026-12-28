@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Looking for a new version without a network, or when GitHub does not answer, says so in plain words
+
 ## 1.10.3
 
 - The app tells you about a new version, and installs it when you click. It asks GitHub at the start and once a day; you

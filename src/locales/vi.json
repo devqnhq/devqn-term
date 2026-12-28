@@ -685,6 +685,7 @@
   "No new version": "Chưa có bản mới",
   "You have the latest version.": "Bạn đang dùng bản mới nhất.",
   "Could not look for a new version": "Không kiểm tra được bản mới",
+  "GitHub did not answer. Check the network, or try again later.": "GitHub không trả lời. Hãy kiểm tra mạng, hoặc thử lại sau.",
   "New versions": "Bản mới",
   "Look for a new version on GitHub when the app starts, and once a day": "Kiểm tra bản mới trên GitHub khi mở app và mỗi ngày một lần",
   "Look now": "Kiểm tra ngay",

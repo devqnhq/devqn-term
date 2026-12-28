@@ -37,7 +37,8 @@ export default (feature, ctx) => {
     server = createServer((q, r) => {
       if (q.url !== '/latest.json') return r.end(readFileSync(file));
       asked++;
-      r.end(JSON.stringify(offer));
+      if (!offer) r.statusCode = 503;
+      r.end(JSON.stringify(offer ?? {}));
     });
     server.unref();
     await new Promise(done => server.listen(0, '127.0.0.1', done));
@@ -81,6 +82,19 @@ export default (feature, ctx) => {
     await app.click('Update');
     await app.sees('The update was not installed');
     await app.click('Close');
+  });
+
+  feature(A, 'a failed look for a new version is explained in plain words', async () => {
+    offer = null;
+    const app = await restart();
+    await until(() => asked === 1, 'the question to the server');
+    await sleep(500);
+    assert.equal(await shown(), '', 'the look at the start stays silent');
+    await app.click('Settings');
+    await app.click('Look now');
+    await app.sees('GitHub did not answer. Check the network, or try again later.');
+    await app.click('Close');
+    await app.click('Done');
   });
 
   feature(A, 'the version in use is not offered, and the server is not asked once this is off', async () => {

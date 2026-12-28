@@ -3,11 +3,20 @@
 use serde::Serialize;
 use std::{sync::Mutex, time::Duration};
 use tauri::{AppHandle, State, ipc::Channel};
-use tauri_plugin_updater::{Update, UpdaterExt};
+use tauri_plugin_updater::{Error, Update, UpdaterExt};
 
 type R<T> = Result<T, String>;
 fn text(e: impl Into<anyhow::Error>) -> String {
     format!("{:#}", e.into())
+}
+/// Without a network, or with an answer that is not ours, the updater speaks of JSON and addresses.
+fn check_error(e: Error) -> String {
+    match e {
+        Error::ReleaseNotFound | Error::Reqwest(_) | Error::Serialization(_) => {
+            t!("GitHub did not answer. Check the network, or try again later.")
+        }
+        e => text(e),
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize)]
@@ -76,7 +85,7 @@ pub async fn update_check(app: AppHandle, s: State<'_, Updates>) -> R<Option<New
     if let Some((url, key)) = test_source() {
         b = b.endpoints(vec![url.parse().map_err(text)?]).map_err(text)?.pubkey(key)
     }
-    let found = b.build().map_err(text)?.check().await.map_err(text)?;
+    let found = b.build().map_err(text)?.check().await.map_err(check_error)?;
     let new = found.as_ref().map(|u| New { version: u.version.clone(), notes: u.body.clone().unwrap_or_default() });
     *s.found.lock().unwrap() = found;
     Ok(new)
