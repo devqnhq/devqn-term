@@ -24,7 +24,7 @@ Read this to find the file to change.
 | One command on many servers | `run_command` in `lib.rs` | `RunDialog.svelte` |
 | Session list | `store.rs` | `Tree.svelte`, `SessionDialog.svelte`, `Home.svelte` |
 | Importing from other tools | `import/` | `ImportDialog.svelte` |
-| Passwords, master password | `vault.rs` | `SettingsDialog.svelte` |
+| Passwords, master password | `vault.rs` | `SettingsDialog.svelte`, `Password.svelte` |
 | Known server keys and certificates | `trust.rs` | |
 | Questions to the user while connecting | `ask.rs` | `AskDialog.svelte` |
 | Translations | `i18n.rs` | `i18n.svelte.ts`, `locales/` |

@@ -2,6 +2,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { open } from '@tauri-apps/plugin-dialog';
   import Modal from './Modal.svelte';
+  import Password from './Password.svelte';
   import { app, focused, isSession, ui, walk } from './state.svelte';
   import { t } from './i18n.svelte';
   import { colors, kindNames, ports, type Kind, type Node } from './types';
@@ -135,8 +136,7 @@
     {/if}
     {#if remote && n.Kind !== 'Telnet'}
       <label>
-        {overSsh ? t('Password or key passphrase') : t('Password')}<input
-          type="password"
+        {overSsh ? t('Password or key passphrase') : t('Password')}<Password
           bind:value={password}
           autocomplete="new-password"
           placeholder={saved ? t('Saved. Leave empty to keep it') : t('Leave empty to be asked when connecting')}

@@ -2,6 +2,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { open } from '@tauri-apps/plugin-dialog';
   import { writeText } from '@tauri-apps/plugin-clipboard-manager';
+  import Password from './Password.svelte';
   import { served, toast } from './state.svelte';
   import { t } from './i18n.svelte';
 
@@ -80,7 +81,7 @@
   <button class="fit" onclick={choose}>{t('Choose...')}</button>
 </div>
 {#if kind.id === 'ftp'}<label>
-    {t('Password')}<input type="password" bind:value={password} autocomplete="new-password" />
+    {t('Password')}<Password bind:value={password} autocomplete="new-password" />
   </label>{/if}
 {#if kind.id !== 'http'}<label class="check">
     <input type="checkbox" bind:checked={write} />

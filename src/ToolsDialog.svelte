@@ -3,6 +3,7 @@
   import { open as openFile, save as saveFile } from '@tauri-apps/plugin-dialog';
   import { writeText } from '@tauri-apps/plugin-clipboard-manager';
   import Modal from './Modal.svelte';
+  import Password from './Password.svelte';
   import Servers from './Servers.svelte';
   import { app, byId, openShell, save, ui } from './state.svelte';
   import { t } from './i18n.svelte';
@@ -164,12 +165,7 @@
     {:else if tool === 'key'}
       <label>{t('Comment')}<input bind:value={comment} /></label>
       <label>
-        {t('Passphrase')}<input
-          type="password"
-          bind:value={pass}
-          autocomplete="new-password"
-          placeholder={t('Recommended')}
-        />
+        {t('Passphrase')}<Password bind:value={pass} autocomplete="new-password" placeholder={t('Recommended')} />
       </label>
       <div class="row buttons">
         <button class="main fit" disabled={busy} onclick={makeKey}>{t('Create an Ed25519 key')}</button>

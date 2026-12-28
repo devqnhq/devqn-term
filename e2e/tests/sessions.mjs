@@ -37,6 +37,23 @@ export default (feature, ctx) => {
     await online(app, 'wrong');
     await closeAll(app);
   });
+  feature(A, 'a typed password can be shown after leaving the field, a saved one cannot', async ({ app }) => {
+    const type = () => app.js(`return field('Password').type`);
+    await app.click('New session');
+    await app.fill('Password', 'first');
+    await app.fill('Name', 'elsewhere');
+    await app.js(`field('Password').focus()`);
+    assert((await type()) === 'password');
+    await app.click('Show the password');
+    assert((await type()) === 'text' && (await app.value('Password')) === 'first');
+    await app.click('Hide the password');
+    assert((await type()) === 'password' && (await app.value('Password')) === 'first');
+    await app.press('Escape');
+    await nodeMenu(app, 'web', 'Edit');
+    await app.click('Show the password');
+    assert((await app.value('Password')) === '');
+    await app.press('Escape');
+  });
   feature(A, 'edit, duplicate, folder, note, color and filter', async ({ app }) => {
     await nodeMenu(app, 'wrong', 'Edit');
     await app.fill('Name', 'Máy kế toán');

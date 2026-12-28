@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Terminal: after clearing the scrollback while reading older lines, new output is followed again
+- Passwords: the eye that shows what was typed stays there after leaving the field
 
 ## 1.10.2
 

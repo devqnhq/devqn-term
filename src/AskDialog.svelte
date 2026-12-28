@@ -1,5 +1,6 @@
 <script lang="ts">
   import Modal from './Modal.svelte';
+  import Password from './Password.svelte';
   import { asks, focused, type Answer, type Ask } from './state.svelte';
   import { t } from './i18n.svelte';
 
@@ -25,13 +26,12 @@
     }}
   >
     {#if ask.text}<p>{ask.text}</p>{/if}
-    {#if input}<input
-        type={ask.kind === 'password' ? 'password' : 'text'}
+    {#if ask.kind === 'password'}<Password
         bind:value={text}
         {@attach focused}
         aria-label={ask.title}
         autocomplete="off"
-      />{/if}
+      />{:else if input}<input bind:value={text} {@attach focused} aria-label={ask.title} autocomplete="off" />{/if}
     {#if ask.save}<label><input type="checkbox" bind:checked={save} /> {t('Save in the system keychain')}</label>{/if}
     <div class="actions">
       {#if ask.kind === 'danger'}
