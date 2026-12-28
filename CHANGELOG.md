@@ -2,6 +2,8 @@
 
 ## 1.10.3
 
+- The app tells you about a new version, and installs it when you click. It asks GitHub at the start and once a day; you
+  can turn this off in the settings. The Microsoft Store version leaves it to the Store
 - Terminal: after clearing the scrollback while reading older lines, new output is followed again
 - Passwords: the eye that shows what was typed stays there after leaving the field
 - SSH and FTPS: two servers with the same private address behind different jump hosts no longer give a false warning that

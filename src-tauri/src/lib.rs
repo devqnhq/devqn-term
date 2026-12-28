@@ -17,6 +17,7 @@ pub mod term;
 pub mod transfer;
 pub mod trust;
 pub mod tunnel;
+pub mod update;
 pub mod vault;
 pub mod watch;
 pub mod x11;
@@ -1676,13 +1677,17 @@ async fn transfer_setup(c: State<'_, Core>, max: usize, limit: u64, keep_time: b
     Ok(())
 }
 
-/// Uses a "data" folder next to the executable if there is one (portable mode).
+/// The "data" folder next to the executable, if there is one (portable mode).
+fn portable_dir() -> Option<PathBuf> {
+    std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("data"))).filter(|p| p.is_dir())
+}
 fn data_dir() -> PathBuf {
-    let near = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("data"))).filter(|p| p.is_dir());
-    near.or_else(|| dirs::config_dir().map(|d| d.join("DevQNTerm"))).unwrap_or_else(|| "data".into())
+    portable_dir().or_else(|| dirs::config_dir().map(|d| d.join("DevQNTerm"))).unwrap_or_else(|| "data".into())
 }
 
 pub fn run() {
+    // Otherwise the updater picks another one for the whole app, also for FTPS and RDP
+    let _ = tokio_rustls::rustls::crypto::aws_lc_rs::default_provider().install_default();
     let dir = data_dir();
     // Host names and user names are nobody else's business on a shared computer. On Windows the profile is private
     #[cfg(unix)]
@@ -1745,7 +1750,9 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(core)
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Asks::default())
+        .manage(update::Updates::default())
         .setup(move |app| {
             let app = app.handle().clone();
             let _ = handle.set(app.clone());
@@ -1760,6 +1767,10 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            update::update_mode,
+            update::update_check,
+            update::update_download,
+            update::update_install,
             load_sessions,
             save_sessions,
             find_imports,

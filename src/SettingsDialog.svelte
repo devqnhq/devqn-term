@@ -7,6 +7,7 @@
   import { themes } from './themes';
   import { setupHistory } from './history.svelte';
   import { setup } from './transfers.svelte';
+  import { check as lookForUpdate, update } from './update.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
   let folder = $state('');
@@ -32,6 +33,18 @@
     JSON.stringify(settings);
     saveSettings();
   });
+
+  let looking = $state(false);
+  async function look() {
+    looking = true;
+    try {
+      if (await lookForUpdate()) onclose();
+      else ui.alert(t('No new version'), t('You have the latest version.'));
+    } catch (e) {
+      ui.alert(t('Could not look for a new version'), String(e));
+    }
+    looking = false;
+  }
 
   let master = $state({ enabled: false, locked: false });
   const refresh = async () => (master = await invoke('master_status'));
@@ -210,6 +223,14 @@
           : t('This system has no keychain, so the copies are not encrypted. In use: {0}', size(used))}
         <button class="fit" onclick={empty}>{t('Empty the history')}</button>
       </p>
+    {/if}
+    {#if update.mode !== 'off'}
+      <h3>{t('New versions')}</h3>
+      <label class="check">
+        <input type="checkbox" bind:checked={settings.updates} />
+        {t('Look for a new version on GitHub when the app starts, and once a day')}
+      </label>
+      <div class="row"><button class="fit" disabled={looking} onclick={look}>{t('Look now')}</button></div>
     {/if}
     <h3>{t('Security')}</h3>
     <p>{t('A master password encrypts the saved passwords and is asked when the app starts.')}</p>

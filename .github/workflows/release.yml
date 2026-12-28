@@ -5,6 +5,7 @@ permissions: { contents: write, actions: read }
 jobs:
   publish:
     runs-on: ubuntu-latest
+    environment: release
     timeout-minutes: 60
     env: { GH_TOKEN: '${{ github.token }}' }
     steps:
@@ -29,4 +30,14 @@ jobs:
           done
           echo "No finished ci run for $commit. Push the commit to main first"
           exit 1
-      - run: gh release create "$GITHUB_REF_NAME" DevQN-Term-setup.exe --title "DevQN Term ${GITHUB_REF_NAME#v}" --notes-file notes.md
+      # Installed copies only take an update that is signed with our key. No step but the signing sees the key
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts
+      - name: Sign the installer
+        run: npm run tauri -- signer sign --app-version "${GITHUB_REF_NAME#v}" DevQN-Term-setup.exe
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: '${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}'
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: '${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}'
+      - run: node scripts/latest.mjs "${GITHUB_REF_NAME#v}" notes.md DevQN-Term-setup.exe
+      - run: gh release create "$GITHUB_REF_NAME" DevQN-Term-setup.exe latest.json --title "DevQN Term ${GITHUB_REF_NAME#v}" --notes-file notes.md

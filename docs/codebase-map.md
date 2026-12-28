@@ -25,6 +25,7 @@ Read this to find the file to change.
 | Session list | `store.rs` | `Tree.svelte`, `SessionDialog.svelte`, `Home.svelte` |
 | Importing from other tools | `import/` | `ImportDialog.svelte` |
 | Passwords, master password | `vault.rs` | `SettingsDialog.svelte`, `Password.svelte` |
+| New versions | `update.rs` | `update.svelte.ts`, the bar in `App.svelte` |
 | Known server keys and certificates | `trust.rs` | |
 | Questions to the user while connecting | `ask.rs` | `AskDialog.svelte` |
 | Translations | `i18n.rs` | `i18n.svelte.ts`, `locales/` |
@@ -36,7 +37,7 @@ Other places:
 | `src-tauri/vendor` | IronRDP crates with one fix each, see [modules/rdp](modules/rdp/README.md) |
 | `src-tauri/tests` | Tests against servers, see [testing](development/testing/README.md) |
 | `e2e` | Tests that use the real app |
-| `scripts` | Check of the translations |
+| `scripts` | Check translations, write `latest.json` for a release |
 | `packaging/msix` | Package for the Microsoft Store, see [release](development/release.md) |
 
 New to the code? Read `files.rs`, then `transfer.rs` with its tests, then the part `// ---- File ----` of `lib.rs`. That is

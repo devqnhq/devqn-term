@@ -58,6 +58,7 @@
   import { detect, setLanguage, t } from './i18n.svelte';
   import { launch, running } from './tunnels.svelte';
   import { setup, transfers, unfinished } from './transfers.svelte';
+  import { getUpdate, postpone, update, watchUpdates } from './update.svelte';
   import { colors, type Kind, type Node, type Settings, type Snippet, type Tab } from './types';
 
   type Panel = 'settings' | 'import' | 'tools' | 'snippets' | 'run' | 'palette' | 'tunnels';
@@ -408,6 +409,18 @@
       settings.theme === 'system' ? (systemDark ? 'dark' : 'light') : settings.theme;
   });
 
+  /** What would be cut off if the app closed now. */
+  function busy() {
+    const n = app.tabs.filter(x => x.state === 'on' && x.node.Kind !== 'Shell').length;
+    const files = transfers().filter(unfinished).length;
+    const lines = Object.values(running.all).length;
+    return [
+      ...(n ? [t('{0} sessions are still connected.', n)] : []),
+      ...(lines ? [t('{0} tunnels are running.', lines)] : []),
+      ...(files ? [t('{0} files are not transferred yet.', files)] : [])
+    ];
+  }
+
   onMount(() => {
     getVersion().then(v => getCurrentWindow().setTitle(`DevQN Term ${v}`));
     dark.addEventListener('change', e => (systemDark = e.matches));
@@ -442,6 +455,7 @@
         if (ids.length) show(ids[0]);
       }
       launch();
+      watchUpdates();
     })();
     listen<{
       id: number;
@@ -465,14 +479,7 @@
     });
     listen<string>('notice', e => ui.alert(t('Notice'), e.payload));
     getCurrentWindow().onCloseRequested(async e => {
-      const n = app.tabs.filter(x => x.state === 'on' && x.node.Kind !== 'Shell').length;
-      const files = transfers().filter(unfinished).length;
-      const lines = Object.values(running.all).length;
-      const why = [
-        ...(n ? [t('{0} sessions are still connected.', n)] : []),
-        ...(lines ? [t('{0} tunnels are running.', lines)] : []),
-        ...(files ? [t('{0} files are not transferred yet.', files)] : [])
-      ];
+      const why = busy();
       if (why.length && !(await ui.confirm(t('Quit DevQN Term?'), why.join('\n'), t('Quit')))) e.preventDefault();
     });
   });
@@ -569,6 +576,25 @@
       {@render tool('gear', t('Settings'), () => (panel = 'settings'), t('Settings'))}
     </div>
   </div>
+  {#if update.state !== 'none'}<div class="warn news" role="status">
+      {#if update.state === 'loading'}{t('Downloading version {0}: {1}%', update.version, update.percent)}
+      {:else}
+        {update.state === 'ready'
+          ? t('Version {0} is ready to install.', update.version)
+          : t('Version {0} is available.', update.version)}
+        {#if update.notes}<button onclick={() => ui.alert(t('What is new in {0}', update.version), update.notes)}>
+            {t('What is new')}
+          </button>{/if}
+        <button onclick={() => getUpdate(busy)}>
+          {update.state === 'ready'
+            ? t('Restart and install')
+            : update.mode === 'page'
+              ? t('Open the download page')
+              : t('Update')}
+        </button>
+        <button onclick={postpone}>{t('Later')}</button>
+      {/if}
+    </div>{/if}
   {#if app.broadcast}<div class="warn">
       {t('Everything you type goes to every connected SSH tab.')}<button onclick={() => (app.broadcast = false)}>
         {t('Turn off')}
@@ -921,11 +947,25 @@
     display: flex;
     align-items: center;
   }
+  .news {
+    background: var(--raise);
+    color: inherit;
+    border-bottom: 1px solid var(--line);
+    gap: 8px;
+  }
   .warn button {
     margin-left: auto;
     background: #fff2;
     color: #fff;
     padding: 2px 10px;
+  }
+  .news button {
+    margin-left: 0;
+    background: var(--line);
+    color: inherit;
+  }
+  .news button:first-of-type {
+    margin-left: auto;
   }
   .body {
     flex: 1;

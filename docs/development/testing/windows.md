@@ -6,6 +6,7 @@ and cannot see any of this. Use servers and folders made for testing.
 Windows and installer:
 
 - Install over the last version, start, uninstall. Sessions stay.
+- Update from inside the app, with a session open: it asks first, installs, and opens again as the new version.
 - Start the app twice: the first window comes to the front, no second one opens.
 
 Terminals and files:

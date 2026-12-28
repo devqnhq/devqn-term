@@ -86,7 +86,8 @@ While a remote desktop has the keyboard, keys go to the remote computer.
 - The file servers are off until you start one, share one folder, and are read only unless you allow uploads.
 - The first time you connect, you are shown the key or certificate of the server. If it changes later, you are warned.
 - Copies kept for undo stay on your computer, encrypted with a key in the keychain.
-- No telemetry, no account, no cloud. The app only connects to the servers you open.
+- No telemetry, no account, no cloud. The app connects to the servers you open, and to GitHub to look for a new
+  version, which you can turn off.
 - Telnet, FTP without TLS and VNC are not encrypted. Use them through a tunnel or on a network you trust.
 
 Please report security problems privately, as described in [SECURITY.md](SECURITY.md).

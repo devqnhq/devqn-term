@@ -27,9 +27,17 @@ shown to the user, a changed one gives a warning. A server behind jump hosts is 
 because the same private address is another computer in another network. Entries of older versions lack that part for SSH
 and FTP: they count only if the key is the same.
 
+## New versions
+
+`update.rs` only installs a file signed with the private key of the owner, and only as the version it was signed for, so an
+old version with a known hole cannot come back as a new one. The public key is in `tauri.conf.json`. The private key is a
+secret of the `release` environment on GitHub, which only version tags can use, and the owner keeps a copy offline. Never
+change the public key without a plan: installed copies trust only the one they came with.
+
 ## Never
 
-- Never send anything anywhere but to the servers the user opens. No telemetry, no account.
+- Never send anything anywhere but to the servers the user opens. No telemetry, no account. The one exception is the
+  question to GitHub whether there is a new version. It carries nothing about the user, and can be turned off.
 - Never write a password to a file, a log or an error message, and never read passwords while importing.
 - Never give the page a password. The only exception is VNC, where the page speaks the protocol.
 - Never trust data from a server: names go through `files::safe_name`, and files that would run as a program are not

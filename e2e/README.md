@@ -26,7 +26,8 @@ What went wrong is in `/tmp/e2e-out`, with a picture of the window for each fail
 | `files.mjs`    | File manager, over SFTP. `ftp.mjs` repeats it over FTP and FTPS                              |
 | `network.mjs`  | Tunnels, jump hosts, one command on many servers, tools, keys, file servers                  |
 | `remote.mjs`   | RDP and VNC                                                                                  |
+| `update.mjs`   | Looking for a new version, and refusing one that is not ours                                 |
 | `settings.mjs` | Looks, language, restart, master password, damaged files, portable use                       |
 
 Not covered, because it needs Windows: the keyboard hook and file clipboard of RDP, PowerShell, CMD and WSL, the recycle
-bin, drives, and a single window.
+bin, drives, a single window, and the last step of an update, which runs the installer.

@@ -171,6 +171,8 @@ export interface Settings {
   historyDays: number;
   /** Megabytes. */
   historyMax: number;
+  /** Look for a new version of the app at the start. */
+  updates: boolean;
   /** Ids of the sessions used last, newest first. */
   recent: string[];
 }

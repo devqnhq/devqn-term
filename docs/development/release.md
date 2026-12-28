@@ -17,8 +17,10 @@ Read this when a version is ready to be published. Only the owner pushes, tags a
    ```
 
    Never use `git push --tags`: old tags would start old releases.
-7. `release.yml` takes the installer that `ci.yml` built for the same commit and publishes it.
+7. `release.yml` takes the installer that `ci.yml` built for the same commit, signs it for installed copies, and publishes
+   it with `latest.json`, which tells them about it.
 8. Download the installer from the release page, install it and look at the version in the title of the window.
+9. Start the version before and update it from inside the app.
 
 The version before stays on the release page, so users can go back.
 

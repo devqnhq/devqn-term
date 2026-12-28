@@ -35,6 +35,7 @@ export const defaults: Settings = {
   history: true,
   historyDays: 30,
   historyMax: 2048,
+  updates: true,
   recent: []
 };
 

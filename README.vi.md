@@ -36,6 +36,6 @@ App chỉ đọc tên, thư mục, host, port, user và đường dẫn key. **K
 
 ## Bảo mật
 
-Mật khẩu nằm trong kho mật khẩu của hệ điều hành, chỉ lưu khi bạn chọn. Có thể đặt thêm mật khẩu chủ để mã hóa. App không gửi dữ liệu đi đâu ngoài các server bạn mở.
+Mật khẩu nằm trong kho mật khẩu của hệ điều hành, chỉ lưu khi bạn chọn. Có thể đặt thêm mật khẩu chủ để mã hóa. App không gửi dữ liệu đi đâu ngoài các server bạn mở. App có hỏi GitHub xem có bản mới không, tắt được trong Cài đặt.
 
 Cách build và đóng góp: xem [README.md](README.md) và [CONTRIBUTING.md](CONTRIBUTING.md) (tiếng Anh).
