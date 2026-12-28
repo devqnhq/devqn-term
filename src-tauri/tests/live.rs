@@ -36,7 +36,13 @@ fn asker(pass: Option<String>, trust: bool, n: Arc<AtomicUsize>) -> AskFn {
     })
 }
 fn key(t: &(String, String, String, u16)) -> Target {
-    Target { host: t.2.clone(), port: t.3, user: t.0.clone(), key_path: std::env::var("DQT_KEY").unwrap() }
+    Target {
+        host: t.2.clone(),
+        port: t.3,
+        user: t.0.clone(),
+        key_path: std::env::var("DQT_KEY").unwrap(),
+        behind: String::new(),
+    }
 }
 
 /// Uses the keys of the running agent (`SSH_AUTH_SOCK`) and must not ask for anything but trust.
@@ -124,7 +130,7 @@ async fn ssh_password() {
     let Some(t) = parse("DQT_SSH") else { return };
     let d = tempfile::tempdir().unwrap();
     let trust = Arc::new(TrustStore::new(d.path()));
-    let target = Target { host: t.2, port: t.3, user: t.0, key_path: String::new() };
+    let target = Target { host: t.2, port: t.3, user: t.0, key_path: String::new(), behind: String::new() };
     let n = Arc::new(AtomicUsize::new(0));
     // A wrong saved password asks again
     let c = ssh::connect(&target, Some("sai".into()), true, trust.clone(), asker(Some(t.1), true, n.clone()), None)
@@ -483,7 +489,8 @@ async fn ftp_round_trip() {
     let d = tempfile::tempdir().unwrap();
     let n = Arc::new(AtomicUsize::new(0));
     let trust = Arc::new(TrustStore::new(d.path()));
-    let l = Login { host, port, user, password, tls: std::env::var("DQT_FTPS").is_ok(), via: None };
+    let l =
+        Login { host, port, user, password, tls: std::env::var("DQT_FTPS").is_ok(), via: None, behind: String::new() };
     let bad = Login { password: "x".into(), ..l.clone() };
     assert!(
         Ftp::open(bad, trust.clone(), asker(None, true, n.clone()))
@@ -541,9 +548,15 @@ async fn ftp_through_a_jump_host() {
     let d = tempfile::tempdir().unwrap();
     let trust = Arc::new(TrustStore::new(d.path()));
     let ask = asker(Some(ssh.1.clone()), true, Arc::default());
-    let target = Target { host: ssh.2.clone(), port: ssh.3, user: ssh.0.clone(), key_path: String::new() };
+    let target = Target {
+        host: ssh.2.clone(),
+        port: ssh.3,
+        user: ssh.0.clone(),
+        key_path: String::new(),
+        behind: String::new(),
+    };
     let hop = ssh::connect(&target, Some(ssh.1.clone()), false, trust.clone(), ask.clone(), None).await.unwrap();
-    let l = Login { host, port, user, password, tls: false, via: Some(Arc::new(hop.handle)) };
+    let l = Login { host, port, user, password, tls: false, via: Some(Arc::new(hop.handle)), behind: String::new() };
     let f = files::Fs::Ftp(Arc::new(tokio::sync::Mutex::new(Ftp::open(l, trust, ask).await.unwrap())));
     let home = f.real(".").await.unwrap();
     let src = d.path().join("jump");
@@ -563,12 +576,12 @@ async fn nothing_on_a_server_is_emptied_by_mistake() {
     let d = tempfile::tempdir().unwrap();
     let trust = Arc::new(TrustStore::new(d.path()));
     let ask = asker(Some(t.1.clone()), true, Arc::default());
-    let to = Target { host: t.2.clone(), port: t.3, user: t.0.clone(), key_path: String::new() };
+    let to = Target { host: t.2.clone(), port: t.3, user: t.0.clone(), key_path: String::new(), behind: String::new() };
     let c = ssh::connect(&to, Some(t.1.clone()), false, trust.clone(), ask.clone(), None).await.unwrap();
     let one = files::Fs::Sftp(Arc::new(ssh::sftp(&c.handle).await.unwrap()));
     let two = match parse("DQT_FTP") {
         Some((user, password, host, port)) => {
-            let l = devqn_term::ftp::Login { host, port, user, password, tls: false, via: None };
+            let l = devqn_term::ftp::Login { host, port, user, password, tls: false, via: None, behind: String::new() };
             files::Fs::Ftp(Arc::new(tokio::sync::Mutex::new(devqn_term::ftp::Ftp::open(l, trust, ask).await.unwrap())))
         }
         None => files::Fs::Sftp(Arc::new(ssh::sftp(&c.handle).await.unwrap())),
@@ -620,7 +633,7 @@ async fn caseless_servers_keep_their_files() {
     use devqn_term::transfer::{Pick, Queue, Rule, State, compare};
     let Some((user, password, host, port)) = parse("DQT_CASELESS") else { return };
     let d = tempfile::tempdir().unwrap();
-    let l = devqn_term::ftp::Login { host, port, user, password, tls: false, via: None };
+    let l = devqn_term::ftp::Login { host, port, user, password, tls: false, via: None, behind: String::new() };
     let trust = Arc::new(TrustStore::new(d.path()));
     let ftp = devqn_term::ftp::Ftp::open(l, trust, asker(None, true, Arc::default())).await.unwrap();
     let s = files::Fs::Ftp(Arc::new(tokio::sync::Mutex::new(ftp)));
@@ -695,7 +708,7 @@ async fn a_paused_upload_continues() {
     use devqn_term::transfer::{Pick, Queue, Rule, State};
     let Some(t) = parse("DQT_SSH") else { return };
     let d = tempfile::tempdir().unwrap();
-    let to = Target { host: t.2.clone(), port: t.3, user: t.0.clone(), key_path: String::new() };
+    let to = Target { host: t.2.clone(), port: t.3, user: t.0.clone(), key_path: String::new(), behind: String::new() };
     let ask = asker(Some(t.1.clone()), true, Arc::default());
     let c = ssh::connect(&to, Some(t.1.clone()), false, Arc::new(TrustStore::new(d.path())), ask, None).await.unwrap();
     let s = files::Fs::Sftp(Arc::new(ssh::sftp(&c.handle).await.unwrap()));
@@ -761,7 +774,7 @@ async fn a_paused_upload_continues() {
 async fn ftp_empty_files() {
     let Some((user, password, host, port)) = parse("DQT_FTP") else { return };
     let d = tempfile::tempdir().unwrap();
-    let l = devqn_term::ftp::Login { host, port, user, password, tls: false, via: None };
+    let l = devqn_term::ftp::Login { host, port, user, password, tls: false, via: None, behind: String::new() };
     let trust = Arc::new(TrustStore::new(d.path()));
     let ftp = devqn_term::ftp::Ftp::open(l, trust, asker(None, true, Arc::default())).await.unwrap();
     let f = files::Fs::Ftp(Arc::new(tokio::sync::Mutex::new(ftp)));

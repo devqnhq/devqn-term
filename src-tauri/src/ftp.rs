@@ -36,6 +36,8 @@ pub struct Login {
     pub tls: bool,
     /// The last jump host. Everything goes through its one SSH connection.
     pub via: Option<Arc<Handle<Verifier>>>,
+    /// The jump hosts on the way: " via host:port" for each, empty without
+    pub behind: String,
 }
 
 pub struct Ftp {
@@ -358,7 +360,8 @@ impl Ftp {
         let commands = socket2::SockRef::from(&tcp).try_clone().ok().map(Arc::new);
         let implicit = self.implicit;
         let c = if implicit || l.tls {
-            let (trust, ask, who) = (self.trust.clone(), self.ask.clone(), format!("ftp {}:{}", l.host, l.port));
+            let (trust, ask, who) =
+                (self.trust.clone(), self.ask.clone(), format!("ftp {}:{}{}", l.host, l.port, l.behind));
             let cb: ironrdp_tls::CertificateValidationCallback =
                 Arc::new(move |cert, _, why| crate::rdp::verify(&trust, &ask, &who, cert, why));
             let mut cfg =

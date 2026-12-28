@@ -1,4 +1,4 @@
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import dgram from 'node:dgram';
 import { clipboard } from '../app.mjs';
 import { assert, closeAll, online, open, remote, session, sh, sleep, until, node } from './common.mjs';
@@ -75,6 +75,38 @@ export default (feature, ctx) => {
     await app.shows(/^2298$/);
     await closeAll(app);
   });
+  feature(
+    A,
+    'the same address behind another jump host is another server, a changed key still warns',
+    async ({ app }) => {
+      const file = ctx.home + '/.config/DevQNTerm/trusted.json';
+      const before = readFileSync(file, 'utf8');
+      const plain = 'ssh 127.0.0.1:2298',
+        behind = plain + ' via 127.0.0.1:2299';
+      // As if this address had been met before in another network
+      const { [behind]: _, ...others } = JSON.parse(before);
+      writeFileSync(file, JSON.stringify({ ...others, [plain]: 'another key' }));
+      await open(app, 'inner');
+      await app.sees('SHA256:');
+      assert(!(await app.has('has changed')), 'a false warning');
+      await app.click('Trust and connect');
+      await online(app, 'inner');
+      await closeAll(app);
+      assert.equal(JSON.parse(readFileSync(file, 'utf8'))[plain], 'another key');
+      writeFileSync(file, JSON.stringify({ ...JSON.parse(before), [behind]: 'another key' }));
+      await open(app, 'inner');
+      await app.sees('has changed');
+      await app.click('Cancel');
+      await closeAll(app);
+      // Trusted by a version that did not write down the jump host: the same key is not asked about again
+      const key = JSON.parse(before)[behind] ?? JSON.parse(before)[plain];
+      writeFileSync(file, JSON.stringify({ ...others, [plain]: key }));
+      await open(app, 'inner');
+      await online(app, 'inner');
+      await closeAll(app);
+      assert.equal(JSON.parse(readFileSync(file, 'utf8'))[behind], key);
+    }
+  );
   feature(A, 'one command on many servers', async ({ app }) => {
     await app.click('Run a command on many servers');
     await app.fill('Command', 'echo n-$((6*7)); test "$SSH_CONNECTION" != "${SSH_CONNECTION%2298}" && exit 3');

@@ -23,8 +23,9 @@ the check, so an entry cannot be swapped for another one.
 ## Trust
 
 `trust.rs` remembers the key or certificate of each server as `ssh host:port`, `rdp ...` or `ftp ...`. An unknown one is
-shown to the user, a changed one gives a warning. An RDP server behind a jump host is remembered by its own address and
-that of the jump host, not by the local port of the tunnel.
+shown to the user, a changed one gives a warning. A server behind jump hosts is remembered as `... via jump:port`,
+because the same private address is another computer in another network. Entries of older versions lack that part for SSH
+and FTP: they count only if the key is the same.
 
 ## Never
 

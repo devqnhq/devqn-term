@@ -29,6 +29,8 @@ pub struct Target {
     pub port: u16,
     pub user: String,
     pub key_path: String,
+    /// The jump hosts on the way: " via host:port" for each, empty without
+    pub behind: String,
 }
 
 pub struct Verifier {
@@ -196,7 +198,12 @@ pub async fn connect(
     config.keepalive_interval = Some(Duration::from_secs(30));
     config.keepalive_max = 3;
     config.nodelay = true;
-    let v = Verifier { who: format!("ssh {}:{}", t.host, t.port), trust, ask: asker.clone(), back: back.clone() };
+    let v = Verifier {
+        who: format!("ssh {}:{}{}", t.host, t.port, t.behind),
+        trust,
+        ask: asker.clone(),
+        back: back.clone(),
+    };
     let mut h =
         client::connect_stream(Arc::new(config), tcp, v).await.map_err(|e| match e.downcast_ref::<russh::Error>() {
             Some(russh::Error::UnknownKey) => anyhow!(t!("Stopped because the server key was not trusted.")),

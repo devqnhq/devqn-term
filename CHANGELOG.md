@@ -4,6 +4,8 @@
 
 - Terminal: after clearing the scrollback while reading older lines, new output is followed again
 - Passwords: the eye that shows what was typed stays there after leaving the field
+- SSH and FTPS: two servers with the same private address behind different jump hosts no longer give a false warning that
+  the key has changed
 
 ## 1.10.2
 

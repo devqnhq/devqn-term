@@ -205,14 +205,19 @@ fn closed(app: &AppHandle, tab: &str, reason: String, lost: bool) {
     let _ = app.emit("closed", Closed { tab: tab.into(), reason, lost });
 }
 
+/// The jump hosts as part of the name a server is trusted under: the same private address is another computer behind
+/// another jump host.
+fn behind(via: &[Node]) -> String {
+    via.iter().map(|n| format!(" via {}:{}", n.host, n.port)).collect()
+}
 /// Walks through the jump hosts and returns the last one.
-async fn hops(app: &AppHandle, c: &Core, tab: &str, via: Vec<Node>) -> anyhow::Result<Option<Arc<Handle>>> {
+async fn hops(app: &AppHandle, c: &Core, tab: &str, via: &[Node]) -> anyhow::Result<Option<Arc<Handle>>> {
     hops_with(app, c, asker(app, tab), via).await
 }
-async fn hops_with(app: &AppHandle, c: &Core, ask: AskFn, via: Vec<Node>) -> anyhow::Result<Option<Arc<Handle>>> {
+async fn hops_with(app: &AppHandle, c: &Core, ask: AskFn, via: &[Node]) -> anyhow::Result<Option<Arc<Handle>>> {
     let mut last: Option<Arc<Handle>> = None;
-    for n in via {
-        let r = login_with(app, c, ask.clone(), &n, true, last.as_deref())
+    for (i, n) in via.iter().enumerate() {
+        let r = login_with(app, c, ask.clone(), n, true, last.as_deref(), &via[..i])
             .await
             .with_context(|| t!("Jump host {0}", n.name))?;
         if let Some(p) = last.take() {
@@ -251,8 +256,9 @@ async fn login(
     n: &Node,
     stored: bool,
     via: Option<&Handle>,
+    before: &[Node],
 ) -> anyhow::Result<Ssh> {
-    login_with(app, c, asker(app, tab), n, stored, via).await
+    login_with(app, c, asker(app, tab), n, stored, via, before).await
 }
 async fn login_with(
     app: &AppHandle,
@@ -261,8 +267,15 @@ async fn login_with(
     n: &Node,
     stored: bool,
     via: Option<&Handle>,
+    before: &[Node],
 ) -> anyhow::Result<Ssh> {
-    let target = ssh::Target { host: n.host.clone(), port: n.port, user: n.user.clone(), key_path: n.key_path.clone() };
+    let target = ssh::Target {
+        host: n.host.clone(),
+        port: n.port,
+        user: n.user.clone(),
+        key_path: n.key_path.clone(),
+        behind: behind(before),
+    };
     let pass = if stored { saved(&n.id).await } else { None };
     let r = ssh::connect(&target, pass, stored, c.trust.clone(), ask, via).await?;
     if let Some(p) = r.save {
@@ -353,7 +366,7 @@ async fn open_terminal(
     let flow = Flow::new(sinked);
     let fs: Arc<tokio::sync::Mutex<Option<Fs>>> = Default::default();
     let work = async {
-        let hop = hops(&app, &c, &tab, via).await?;
+        let hop = hops(&app, &c, &tab, &via).await?;
         let ftp_hop = hop.clone().filter(|_| node.kind == Kind::Ftp);
         let mut stream = None;
         let ssh = match node.kind {
@@ -363,7 +376,7 @@ async fn open_terminal(
                 {
                     let _ = app.emit("notice", format!("X11: {e:#}"));
                 }
-                let s = login(&app, &c, &tab, &node, stored, hop.as_deref()).await?;
+                let s = login(&app, &c, &tab, &node, stored, hop.as_deref(), &via).await?;
                 if let Some(h) = hop {
                     keep(s.handle.clone(), h)
                 }
@@ -390,6 +403,7 @@ async fn open_terminal(
                         password,
                         tls: node.opt.tls,
                         via: hop.clone(),
+                        behind: behind(&via),
                     };
                     tries += 1;
                     match ftp::Ftp::open(l, c.trust.clone(), a.clone()).await {
@@ -568,8 +582,8 @@ async fn tunnel_open(
         let (app, node, via, tunnel) = (app2.clone(), node.clone(), via.clone(), tunnel.clone());
         async move {
             let c = app.state::<Core>();
-            let hop = hops_with(&app, &c, ask.clone(), via).await?;
-            let s = login_with(&app, &c, ask, &node, stored, hop.as_deref()).await?;
+            let hop = hops_with(&app, &c, ask.clone(), &via).await?;
+            let s = login_with(&app, &c, ask, &node, stored, hop.as_deref(), &via).await?;
             if let Some(h) = hop {
                 keep(s.handle.clone(), h)
             }
@@ -684,8 +698,8 @@ async fn run_command(
     command: String,
 ) -> R<Ran> {
     let work = async {
-        let hop = hops(&app, &c, &tab, via).await?;
-        let s = login(&app, &c, &tab, &node, true, hop.as_deref()).await?;
+        let hop = hops(&app, &c, &tab, &via).await?;
+        let s = login(&app, &c, &tab, &node, true, hop.as_deref(), &via).await?;
         ssh::exec_status(&s.handle, &format!("{{ {command}\n}} 2>&1"), std::time::Duration::from_secs(120)).await
     };
     let (output, code) = work.await.map_err(text)?;
@@ -934,12 +948,8 @@ async fn open_rdp(
         };
         c.typed.lock().unwrap().insert(tab.clone(), password.clone());
         let (mut host, mut port) = (node.host.clone(), node.port);
-        // The same private address is another computer behind another jump host
-        let mut server = format!("{host}:{port}");
-        for n in &via {
-            server += &format!(" via {}:{}", n.host, n.port)
-        }
-        if let Some(h) = hops(&app, &c, &tab, via).await? {
+        let server = format!("{host}:{port}{}", behind(&via));
+        if let Some(h) = hops(&app, &c, &tab, &via).await? {
             let t = Tunnel { kind: "L".into(), host: node.host.clone(), host_port: node.port, ..Default::default() };
             port = tunnel::start(h, Default::default(), t, stop.clone()).await?;
             host = "127.0.0.1".into();
@@ -1021,7 +1031,7 @@ async fn open_vnc(
 ) -> R<()> {
     let stop = begin(&c, &tab);
     let work = async {
-        let h = hops(&app, &c, &tab, via).await?;
+        let h = hops(&app, &c, &tab, &via).await?;
         anyhow::Ok((ssh::dial_via(h.as_deref(), &node.host, node.port).await?, h))
     };
     let (s, hop) =

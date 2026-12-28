@@ -86,7 +86,15 @@ async fn open(d: &tempfile::TempDir) -> Fs {
             tokio::spawn(serve(s));
         }
     });
-    let login = Login { host: "127.0.0.1".into(), port, user: "u".into(), password: "p".into(), tls: false, via: None };
+    let login = Login {
+        host: "127.0.0.1".into(),
+        port,
+        user: "u".into(),
+        password: "p".into(),
+        tls: false,
+        via: None,
+        behind: String::new(),
+    };
     let f = Ftp::open(login, Arc::new(TrustStore::new(d.path())), Arc::new(|_, _, _, _| None)).await.unwrap();
     Fs::Ftp(Arc::new(tokio::sync::Mutex::new(f)))
 }
