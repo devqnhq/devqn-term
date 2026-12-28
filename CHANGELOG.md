@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.10.2
 
 - Synchronizing with "also delete" compares the folders again before it deletes. Extra files that changed, or came
   back at the source, while others were being copied are kept
