@@ -1,68 +1,108 @@
+<div align="center">
+
+<img src="app-icon.png" width="96" alt="">
+
 # DevQN Term
 
-One window for every server: SSH, RDP, SFTP, FTP, VNC, Telnet, serial and local terminals.
-Free, open source (MIT), with no session limit. For Windows, macOS and Linux.
+**One window for every server.**
 
-[Website](https://term.devqn.com/) · [Tiếng Việt](README.vi.md)
+SSH, SFTP, FTP, RDP and VNC in one free, open-source desktop app, with undo for the files on your servers.
 
-![Undo: a whole upload goes back with one click, and files that someone changed since are left alone](docs/undo.png)
+[![Release](https://img.shields.io/github/v/release/devqnhq/devqn-term?color=0f766e)](https://github.com/devqnhq/devqn-term/releases/latest) [![CI](https://github.com/devqnhq/devqn-term/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/devqnhq/devqn-term/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-0f766e)](LICENSE)
 
-![DevQN Term with an SSH session, its files and the server's load](docs/screenshot.png)
+**[Download for Windows](https://github.com/devqnhq/devqn-term/releases/latest/download/DevQN-Term-setup.exe)** · [Website](https://term.devqn.com/) · [Changelog](CHANGELOG.md) · [Report a bug](https://github.com/devqnhq/devqn-term/issues/new/choose) · [Tiếng Việt](README.vi.md)
 
-![The file manager with this computer on the left, a server on the right and the transfer queue below](docs/files.png)
+<img src="docs/images/ssh.png" alt="An SSH session with its files on the left, the terminal on the right and the load of the server below">
 
-## Download
+</div>
 
-**[Download for Windows](https://github.com/devqnhq/devqn-term/releases/latest/download/DevQN-Term-setup.exe)** · [All versions](https://github.com/devqnhq/devqn-term/releases)
+## Why DevQN Term
 
-The installer is not signed yet, so Windows may warn you: choose *More info*, then *Run anyway*.
-On macOS and Linux, [build it yourself](#build) for now.
+- **Undo for servers.** A wrong upload, edit or deletion goes back with one click, also over FTP. Nothing is installed on the server.
+- **Everything in one place.** Terminals, files, remote desktops and tunnels share one session list and one window.
+- **No limits.** No cap on sessions, no paid edition, no account.
+- **Private.** No telemetry. Passwords stay in the keychain of your operating system.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/undo.png" alt="The list of changes on a server, each with an Undo button"><br><b>Undo on servers</b>: take back a whole upload, or only some of its files</td>
+    <td width="50%"><img src="docs/images/files.png" alt="This computer on the left, a server on the right and the transfers below"><br><b>File manager</b>: two panels, with a transfer queue that continues after a lost connection</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/split.png" alt="Four terminals of four servers in one window"><br><b>Split window</b>: up to four sessions side by side</td>
+    <td width="50%"><img src="docs/images/compare.png" alt="Two versions of a file with their differences marked"><br><b>Compare files</b>: see what changed, and merge it</td>
+  </tr>
+</table>
+
+## Install
+
+| System | How |
+| --- | --- |
+| Windows | **[Download the installer](https://github.com/devqnhq/devqn-term/releases/latest/download/DevQN-Term-setup.exe)**, or choose from [all versions](https://github.com/devqnhq/devqn-term/releases) |
+| macOS, Linux | No installer yet: [build it from source](#build-from-source) |
+
+> [!NOTE]
+> The installer is not signed yet, so Windows may warn you. Choose *More info*, then *Run anyway*.
+
+**Portable use:** create a folder named `data` next to the program, and sessions and settings stay there. Passwords still go to the keychain of the computer.
 
 ## Features
 
-**Sessions**
-- Unlimited sessions in folders, with drag and drop, colors (mark production in red) and notes
-- Quick connect: type `root@10.0.0.5`, `rdp:admin@10.0.0.6`, `vnc:10.0.0.7:5901`
-- `Ctrl+Shift+P` finds sessions, open tabs and commands, also without typing accents
-- Home page with the sessions used last; rename, color and drag tabs
-- Colors errors, warnings and addresses in the terminal output
-- Split the window into 2 or 4 panes; tabs from last time come back
+| Connection | What you get |
+| --- | --- |
+| **SSH** | Passwords, keys (OpenSSH, PEM, PPK), SSH agent, jump hosts, X11 forwarding, automatic reconnect |
+| **SFTP, FTP, FTPS** | Two-panel file manager, undo, synchronizing, direct copies between two servers |
+| **RDP** | Clipboard, sound, resizing and full screen, with [IronRDP](https://github.com/Devolutions/IronRDP). On Windows also files, every shortcut and Vietnamese keyboards |
+| **VNC** | Built in, with [noVNC](https://github.com/novnc/noVNC) |
+| **Others** | Telnet, serial ports and local terminals: PowerShell, CMD, WSL |
 
-**SSH**
-- Passwords, private keys (OpenSSH, PEM, PPK), an SSH agent, jump hosts, automatic reconnect
-- File panel next to the terminal that can follow the terminal's folder
-- CPU, memory, disk and network bar, with nothing installed on the server
-- Tunnels: local, remote and SOCKS5, started with one click and without opening a session
+### Terminal
+
+- File panel next to the terminal that can follow its folder
+- CPU, memory, disk and network of the server, with nothing installed on it
+- Tunnels (local, remote, SOCKS5) that start with one click, without opening a session
 - Type into every SSH tab at once, or run one command on many servers and compare the output
-- Snippets with `{{questions}}`, and recording of what you type
-- X11 forwarding, session logs, key generation and installation on a server
+- Snippets with `{{questions}}`, recording of what you type, and session logs
+- Errors, warnings and addresses in color
 
-**File manager** (SFTP, FTP, FTPS, and every SSH session)
-- Two panels like FileZilla: this computer and the server, or **two servers side by side** with direct copies between them
-- Drag and drop, also from the desktop; background queue with speed, time left, pause, parallel files and a speed limit
-- Interrupted transfers continue where they stopped, also after the connection was lost
-- Existing files: ask, replace, replace if newer, resume, keep both or skip
-- **Undo for servers**: a whole upload, an edit or a deletion goes back with one click, also over FTP and with nothing installed on the server
-- Show differences, synchronize folders with a preview, compare two text files and merge changes
-- Edit in the built-in editor with syntax colors, or in your own program with upload on every save
-- Auto upload: save a file here and it is on the server, folders included
-- Search in folders, permissions for whole trees, bookmarks, filter, hidden files, synchronized browsing
+### Files
 
-**Remote desktops**
-- RDP with its own engine, [IronRDP](https://github.com/Devolutions/IronRDP), on every system: clipboard, sound, resizing, full screen. On Windows also files, every shortcut and Vietnamese keyboards
-- VNC through [noVNC](https://github.com/novnc/noVNC)
+- Drag and drop, also from the desktop, with parallel transfers, pause and a speed limit
+- Interrupted transfers continue where they stopped
+- Synchronize folders with a preview, and compare two text files
+- Edit in the built-in editor, or in your own program with an upload on every save
+- Auto upload: save a file here, and it is on the server
+- Search, bookmarks, and permissions for whole folder trees
 
-**Tools**: port scan, DNS lookup, ping, traceroute, Wake-on-LAN, and HTTP, FTP and TFTP servers for a folder of this computer
+### Sessions
 
-## Import
+- Folders, colors (mark production in red) and notes
+- Quick connect: type `root@10.0.0.5`, `rdp:admin@10.0.0.6` or `vnc:10.0.0.7:5901`
+- `Ctrl+Shift+P` finds every session, tab and command
+- Tabs from last time come back
+- Light and dark, in English and Vietnamese
 
-DevQN Term finds the sessions of other tools on your computer, or reads the file you pick:
+### Tools
 
-MobaXterm · PuTTY · KiTTY · WinSCP · mRemoteNG · RDCMan · FileZilla · Xshell · SecureCRT · Remmina · electerm · OpenSSH `~/.ssh/config` · `.rdp` · CSV
+Port scan, DNS lookup, ping, traceroute, Wake-on-LAN, SSH key generation, and HTTP, FTP and TFTP servers that share a folder of this computer.
 
-Only names, folders, hosts, ports, user names and key paths are read. **Saved passwords are never read.**
+## Import your sessions
 
-## Shortcuts
+DevQN Term finds the sessions of other programs on your computer, or reads a file you pick. It takes names, folders, hosts, ports, user names and key paths. **It never reads saved passwords.**
+
+<details>
+<summary>Supported programs and files</summary>
+
+MobaXterm, PuTTY, KiTTY, WinSCP, mRemoteNG, RDCMan, FileZilla, Xshell, SecureCRT, Remmina, electerm, OpenSSH `~/.ssh/config`, `.rdp` and CSV.
+
+</details>
+
+## Keyboard shortcuts
+
+<details>
+<summary>Show the shortcuts</summary>
 
 | Keys | Action |
 | --- | --- |
@@ -80,38 +120,41 @@ Only names, folders, hosts, ports, user names and key paths are read. **Saved pa
 
 While a remote desktop has the keyboard, keys go to the remote computer.
 
-## Security
+</details>
 
-- Passwords are kept in the keychain of your operating system, and only if you ask for it. They are never written to the session file.
-- An optional master password also encrypts them (Argon2id, AES-256-GCM) and is asked when the app starts.
-- The file servers are off until you start one, share one folder, and are read only unless you allow uploads.
-- The first time you connect, you are shown the key or certificate of the server. If it changes later, you are warned.
-- Copies kept for undo stay on your computer, encrypted with a key in the keychain.
-- No telemetry, no account, no cloud. The app connects to the servers you open, and to GitHub to look for a new
-  version, which you can turn off.
-- Telnet, FTP without TLS and VNC are not encrypted. Use them through a tunnel or on a network you trust.
+## Security and privacy
 
-Please report security problems privately, as described in [SECURITY.md](SECURITY.md).
+- **Passwords** are saved only if you ask for it, in the keychain of your operating system and never in the session file. An optional master password also encrypts them (Argon2id, AES-256-GCM).
+- **Servers** show their key or certificate the first time you connect. If it changes later, you are warned.
+- **Undo copies** stay on your computer, encrypted with a key in the keychain.
+- **Network:** the app connects to the servers you open, and to GitHub to look for a new version, which you can turn off.
+- **File servers** are off until you start one, and read only unless you allow uploads.
 
-## Your data
+> [!WARNING]
+> Telnet, VNC and FTP without TLS are not encrypted. Use them through a tunnel, or on a network you trust.
 
-Sessions and settings are JSON files in the `DevQNTerm` folder of your user profile; *Settings* shows the exact path.
-Portable use: create a folder named `data` next to the program and everything stays there. Passwords still go to the keychain of the computer.
+Found a security problem? Please report it privately, as described in [SECURITY.md](SECURITY.md).
 
-## Build
+## Build from source
 
-You need [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 22 or newer, and the [Tauri requirements](https://tauri.app/start/prerequisites/) of your system. Windows also needs [NASM](https://www.nasm.us).
+You need [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 22 or newer and the [Tauri requirements](https://tauri.app/start/prerequisites/) of your system. Windows also needs [NASM](https://www.nasm.us).
 
 ```sh
+git clone https://github.com/devqnhq/devqn-term.git
+cd devqn-term
 npm ci
 npx tauri dev      # run while developing
 npx tauri build    # make the installer
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the code layout, the tests and how to add a language or an importer.
+The app is written in Rust and Svelte 5, joined by [Tauri 2](https://tauri.app). [docs/architecture.md](docs/architecture.md) explains how the parts work together.
+
+## Contributing
+
+Bug reports, ideas, translations and code are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) describes the code, the tests, and how to add a language or an importer.
 
 ## License
 
-[MIT](LICENSE). Libraries used are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
+[MIT](LICENSE). The libraries used are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
 
-DevQN Term is not affiliated with MobaXterm, PuTTY, Microsoft or the other products named here.
+<sub>DevQN Term is an independent project. Other product names belong to their owners and appear here only to say which files can be imported.</sub>
