@@ -58,7 +58,7 @@
   import { setupHistory, showHistory, view } from './history.svelte';
   import { detect, setLanguage, t } from './i18n.svelte';
   import { launch, running } from './tunnels.svelte';
-  import { setup, transfers, unfinished } from './transfers.svelte';
+  import { queue, setup, transfers, unfinished } from './transfers.svelte';
   import { getUpdate, postpone, update, watchUpdates } from './update.svelte';
   import { colors, type Kind, type Node, type Settings, type Snippet, type Tab } from './types';
 
@@ -456,7 +456,8 @@
     return [
       ...(n ? [t('{0} sessions are still connected.', n)] : []),
       ...(lines ? [t('{0} tunnels are running.', lines)] : []),
-      ...(files ? [t('{0} files are not transferred yet.', files)] : [])
+      ...(files ? [t('{0} files are not transferred yet.', files)] : []),
+      ...(queue.leaving ? [t('Files dragged out of the window are still being copied.')] : [])
     ];
   }
 

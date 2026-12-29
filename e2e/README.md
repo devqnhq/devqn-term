@@ -30,4 +30,5 @@ What went wrong is in `/tmp/e2e-out`, with a picture of the window for each fail
 | `settings.mjs` | Looks, language, restart, master password, damaged files, portable use                       |
 
 Not covered, because it needs Windows: the keyboard hook and file clipboard of RDP, PowerShell, CMD and WSL, the recycle
-bin, drives, a single window, and the last step of an update, which runs the installer.
+bin, drives, a single window, dragging files out to Explorer, and the last step of an update, which runs the
+installer.

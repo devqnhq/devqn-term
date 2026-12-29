@@ -420,7 +420,7 @@ impl Fs {
     }
 
     /// Reads a file from `offset` into `out`.
-    async fn get(
+    pub async fn get(
         &self,
         path: &str,
         offset: u64,

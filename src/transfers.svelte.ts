@@ -12,7 +12,9 @@ export const queue = $state({
   /** Bytes per second. */
   speed: 0,
   /** Folders being read before their files can be added. */
-  reading: 0
+  reading: 0,
+  /** Drags that go on outside of the window, or are still being copied there. */
+  leaving: 0
 });
 export const transfers = () => {
   void queue.version;

@@ -13,6 +13,7 @@ Read this to find the file to change.
 | FTP and FTPS | `ftp.rs` | the same as for file operations, below |
 | File operations, the same for local, SFTP and FTP | `files.rs` | `FileManager.svelte`, `FilePane.svelte`, `pane.svelte.ts` |
 | Transfer queue, name conflicts, comparing folders | `transfer.rs` | `Queue.svelte`, `ConflictDialog.svelte`, `SyncDialog.svelte`, `transfers.svelte.ts` |
+| Files dragged out to Explorer, only Windows | `drag.rs`, `drag_out` in `lib.rs` | `takeOut` in `FilePane.svelte` |
 | Undo for servers | `history.rs` | `HistoryDialog.svelte`, `history.svelte.ts` |
 | Editing a server file in another program | `edit.rs` | `FilePane.svelte` |
 | Editing and comparing in the app | | `Editor.svelte`, `DiffDialog.svelte` |

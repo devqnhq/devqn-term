@@ -69,7 +69,7 @@ SSH, SFTP, FTP, RDP and VNC in one free, open-source desktop app, with undo for 
 
 ### Files
 
-- Drag and drop, also from the desktop, with parallel transfers, pause and a speed limit
+- Drag and drop, also from the desktop and, on Windows, out to it, with parallel transfers, pause and a speed limit
 - Interrupted transfers continue where they stopped
 - Synchronize folders with a preview, and compare two text files
 - Edit in the built-in editor, or in your own program with an upload on every save

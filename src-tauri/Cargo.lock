@@ -1418,6 +1418,7 @@ dependencies = [
  "trash",
  "uuid",
  "windows",
+ "windows-core",
  "windows-registry 0.101.0",
 ]
 

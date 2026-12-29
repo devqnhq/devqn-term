@@ -1,6 +1,8 @@
 #[macro_use]
 pub mod i18n;
 pub mod ask;
+#[cfg(windows)]
+pub mod drag;
 pub mod edit;
 pub mod files;
 pub mod ftp;
@@ -849,33 +851,16 @@ pub mod clip {
         window: windows::Win32::Foundation::HWND,
         paths: &[std::path::PathBuf],
     ) -> windows::core::Result<()> {
-        use std::os::windows::ffi::OsStrExt;
         use windows::Win32::{
             Foundation::{GlobalFree, HANDLE},
             System::{
                 DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData},
-                Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
                 Ole::CF_HDROP,
             },
-            UI::Shell::DROPFILES,
         };
-        let head = size_of::<DROPFILES>();
-        let mut names: Vec<u16> = vec![];
-        for p in paths {
-            names.extend(p.as_os_str().encode_wide().chain([0]))
-        }
-        names.push(0);
-        // SAFETY: the block has room for the header and all names, and belongs to Windows once SetClipboardData took it
+        let block = crate::drag::paths(paths.iter().map(|p| p.as_path()))?;
+        // SAFETY: the block belongs to Windows once SetClipboardData took it
         unsafe {
-            let block = GlobalAlloc(GMEM_MOVEABLE, head + names.len() * 2)?;
-            let to = GlobalLock(block).cast::<u8>();
-            to.cast::<DROPFILES>().write_unaligned(DROPFILES {
-                pFiles: head as u32,
-                fWide: true.into(),
-                ..Default::default()
-            });
-            to.add(head).cast::<u16>().copy_from_nonoverlapping(names.as_ptr(), names.len());
-            let _ = GlobalUnlock(block);
             let done = OpenClipboard(Some(window)).and_then(|_| {
                 let r = EmptyClipboard().and_then(|_| SetClipboardData(CF_HDROP.0.into(), Some(HANDLE(block.0))));
                 let _ = CloseClipboard();
@@ -1530,6 +1515,17 @@ async fn transfer_add(
     c.queue.add_as(&from, &to, picks, &dir, rule, Action::Upload, batch).await.map_err(text)?;
     Ok(batch)
 }
+/// The page starts to drag files. Outside of the window, Windows takes over. Returns when they have been copied.
+#[tauri::command]
+#[cfg_attr(not(windows), allow(unused_variables))]
+async fn drag_out(window: tauri::WebviewWindow, c: State<'_, Core>, tab: String, picks: Vec<Pick>) -> R<()> {
+    #[cfg(windows)]
+    {
+        let home = window.hwnd().map_err(text)?.0 as isize;
+        drag::out(window.app_handle().clone(), home, c.queue.clone(), tab, picks).await.map_err(text)?
+    }
+    Ok(())
+}
 /// Waits for the files that `transfer_add` returned the number of. True if all of them arrived.
 #[tauri::command]
 async fn transfer_wait(c: State<'_, Core>, batch: u64) -> R<bool> {
@@ -1842,6 +1838,7 @@ pub fn run() {
             reveal_local,
             edit_outside,
             transfer_add,
+            drag_out,
             transfer_wait,
             history_list,
             history_place,

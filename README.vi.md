@@ -57,7 +57,7 @@ SSH, SFTP, FTP, RDP và VNC trong một app miễn phí, mã nguồn mở, có h
 | **Khác** | Telnet, cổng serial, PowerShell, CMD, WSL |
 
 - **Terminal:** khung file đi theo thư mục đang mở, thanh CPU/RAM/ổ đĩa/mạng, tunnel bấm một nút, gõ vào mọi tab SSH cùng lúc, chạy một lệnh trên nhiều server, lệnh mẫu có ô hỏi giá trị `{{tên}}`
-- **File:** kéo thả, hàng đợi có tạm dừng và giới hạn tốc độ, đồng bộ có xem trước, sửa bằng trình có sẵn hoặc chương trình của bạn, lưu trên máy là lên server ngay
+- **File:** kéo thả, trên Windows kéo được cả ra Explorer, hàng đợi có tạm dừng và giới hạn tốc độ, đồng bộ có xem trước, sửa bằng trình có sẵn hoặc chương trình của bạn, lưu trên máy là lên server ngay
 - **Phiên:** xếp theo thư mục, đánh dấu màu, ghi chú, `Ctrl+Shift+P` tìm mọi thứ và gõ không dấu cũng ra
 - **Công cụ:** quét port, tra DNS, ping, traceroute, bật máy từ xa, tạo SSH key, chia sẻ một thư mục qua HTTP, FTP, TFTP
 - **Giao diện:** sáng và tối, tiếng Việt và tiếng Anh

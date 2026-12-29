@@ -229,5 +229,6 @@ export class Pane {
 /** Every pane on screen, so files can be dragged between tabs too. */
 export const panes = new Map<string, Pane>();
 
-/** Files being dragged with the pointer. Tauri reserves HTML5 drag and drop for files from outside. */
-export const dragged = $state({ on: false, x: 0, y: 0, count: 0, name: '', over: '', dir: '' });
+/** Files being dragged with the pointer. Tauri reserves HTML5 drag and drop for files from outside. `out` is while they
+ * are outside of the window, where Windows does the rest. */
+export const dragged = $state({ on: false, out: false, x: 0, y: 0, count: 0, name: '', over: '', dir: '' });

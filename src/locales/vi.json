@@ -694,6 +694,8 @@
   "GitHub did not answer. Check the network, or try again later.": "GitHub không trả lời. Hãy kiểm tra mạng, hoặc thử lại sau.",
   "New versions": "Bản mới",
   "Look for a new version on GitHub when the app starts, and once a day": "Kiểm tra bản mới trên GitHub khi mở app và mỗi ngày một lần",
+  "Files dragged out of the window are still being copied.": "File kéo ra ngoài cửa sổ vẫn đang được chép.",
+  "This path is too long for Windows: {0}": "Đường dẫn này quá dài với Windows: {0}",
   "Look now": "Kiểm tra ngay",
   "Look for a new version first.": "Hãy kiểm tra bản mới trước."
 }

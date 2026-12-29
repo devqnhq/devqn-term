@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
+  import { listen } from '@tauri-apps/api/event';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { open as openFile } from '@tauri-apps/plugin-dialog';
   import { writeText } from '@tauri-apps/plugin-clipboard-manager';
@@ -9,11 +10,11 @@
   import Editor from './Editor.svelte';
   import FindDialog from './FindDialog.svelte';
   import Icon from './Icon.svelte';
-  import { decode, fold, settings, size, ui, when } from './state.svelte';
+  import { decode, fold, settings, size, toast, ui, when } from './state.svelte';
   import { showHistory } from './history.svelte';
   import { t } from './i18n.svelte';
   import { dragged, panes, type Pane, type SortKey } from './pane.svelte';
-  import { onArrive, transfer } from './transfers.svelte';
+  import { onArrive, queue, transfer } from './transfers.svelte';
   import type { Entry } from './types';
 
   let {
@@ -206,11 +207,31 @@
 
   // ---- Dragging files to another pane or folder ----
   let from = $state.raw<{ x: number; y: number; entry: Entry } | null>(null);
+  /** Outside of the window Windows goes on with the drag, see drag.rs. The list of drives has nothing to copy. */
+  async function takeOut() {
+    if (!windows || !online || !(pane.tab || pane.path)) return;
+    const picks = pane.sel.map(({ path, name, dir }) => ({ path, name, dir }));
+    queue.leaving++;
+    try {
+      await invoke('drag_out', { tab: pane.tab, picks });
+    } catch (e) {
+      toast(String(e), true);
+    } finally {
+      queue.leaving--;
+    }
+  }
   function moving(e: PointerEvent) {
+    if (dragged.out) return;
+    // The button was released where the window could not see it
+    if (from && !e.buttons) {
+      from = null;
+      dragged.on = false;
+    }
     if (!from || (!dragged.on && Math.hypot(e.clientX - from.x, e.clientY - from.y) < 6)) return;
     if (!dragged.on) {
       if (!pane.picked.has(from.entry.path)) pane.picked = new Set([from.entry.path]);
       Object.assign(dragged, { on: true, count: pane.sel.length, name: from.entry.name });
+      takeOut();
     }
     const el = document.elementFromPoint(e.clientX, e.clientY);
     const dir = el?.closest<HTMLElement>('[data-dir]')?.dataset.dir ?? '';
@@ -224,7 +245,7 @@
   function dropped() {
     // Every pane hears this, also those of other tabs. Only the one the drag began in may act
     if (!from) return;
-    const was = dragged.on;
+    const was = dragged.on && !dragged.out;
     from = null;
     dragged.on = false;
     const to = panes.get(dragged.over);
@@ -243,6 +264,17 @@
       if (!same(dir, pane.path) && !dir.startsWith(pane.path)) return;
       clearTimeout(timer);
       timer = window.setTimeout(() => !pane.busy && pane.load(pane.path).catch(() => {}), 500);
+    });
+    const outside = listen<'out' | 'back' | 'end'>('dragged', ({ payload }) => {
+      // Every pane hears this. Only the one the drag began in may say that it is outside
+      if (payload !== 'out') dragged.out = false;
+      if (!from) return;
+      dragged.out = payload === 'out';
+      dragged.over = '';
+      if (payload === 'end') {
+        from = null;
+        dragged.on = false;
+      }
     });
     const drop = getCurrentWebview().onDragDropEvent(({ payload: p }) => {
       if (!active || !online || !box) return;
@@ -268,6 +300,7 @@
       clearTimeout(timer);
       off();
       drop.then(f => f());
+      outside.then(f => f());
     };
   });
   // ---- Folders used last, under the path ----
@@ -538,7 +571,11 @@
       </button>{/if}
   </div>
 {/if}
-{#if dragged.on && from}<div class="ghost" style:left="{dragged.x + 14}px" style:top="{dragged.y + 10}px">
+{#if dragged.on && !dragged.out && from}<div
+    class="ghost"
+    style:left="{dragged.x + 14}px"
+    style:top="{dragged.y + 10}px"
+  >
     {dragged.count > 1 ? t('{0} items', dragged.count) : dragged.name}
   </div>{/if}
 {#if chmod}<ChmodDialog {pane} onclose={() => (chmod = false)} />{/if}

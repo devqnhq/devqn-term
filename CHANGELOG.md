@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Windows: files and folders can be dragged out of the window, to Explorer, the desktop or another program. Those of a
+  server are copied by Windows, with its own progress window. They are only copied, never moved
 - Files: "Open with..." in the menu of the right button opens one file in a program you choose. A server file is
   uploaded again on every save. On Windows it is the list of programs of Windows itself; scripts and programs from a
   server are not offered there, because the list could run them

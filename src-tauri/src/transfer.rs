@@ -244,6 +244,9 @@ impl Queue {
     pub fn remember_in(&self, history: Arc<History>, place: PlaceOf) {
         let _ = self.history.set((history, place));
     }
+    pub fn keeps_time(&self) -> bool {
+        self.inner.lock().unwrap().keep_time
+    }
     pub fn new_batch(&self) -> u64 {
         let mut q = self.inner.lock().unwrap();
         q.next += 1;
@@ -534,7 +537,7 @@ impl Queue {
     }
 
     /// A connection that can transfer while the file panel keeps working.
-    async fn worker(&self, tab: &str) -> Result<Fs> {
+    pub async fn worker(&self, tab: &str) -> Result<Fs> {
         if let Some(f) = self.inner.lock().unwrap().spare.get_mut(tab).and_then(Vec::pop) {
             return Ok(f);
         }
@@ -980,7 +983,7 @@ fn answer(i: &mut Item, rule: Rule) -> State {
 }
 
 /// "a.tar.gz" becomes "a (1).tar.gz".
-fn numbered(name: &str, n: u32) -> String {
+pub fn numbered(name: &str, n: u32) -> String {
     let i = name.char_indices().skip(1).find(|c| c.1 == '.').map_or(name.len(), |c| c.0);
     format!("{} ({n}){}", &name[..i], &name[i..])
 }
