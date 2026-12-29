@@ -44,7 +44,7 @@ export const defaults: Settings = {
 export const app = $state({
   sessions: [] as Node[],
   tabs: [] as Tab[],
-  /** The tab with the focus. */
+  /** The tab with the focus. Empty while the start screen has it. */
   active: '',
   /** Tabs on screen, one per pane. */
   panes: [''],
@@ -241,6 +241,15 @@ export function show(id: string) {
   }
   app.active = id;
 }
+/** Shows the start screen next to the open tabs. What is opened from it takes its place, see `show`. */
+export function showStart() {
+  if (!app.panes.includes('')) app.panes[Math.max(0, app.panes.indexOf(app.active))] = '';
+  app.active = '';
+}
+export function leaveStart() {
+  const id = app.panes.find(Boolean) || app.tabs.at(-1)?.id;
+  if (id) show(id);
+}
 export function split(count: number) {
   const on = app.panes.filter(Boolean);
   const rest = app.tabs.map(x => x.id).filter(id => !on.includes(id));
@@ -276,8 +285,10 @@ export async function reconnect(tab: Tab) {
   show(tab.id);
 }
 export function cycle(step: number) {
-  const n = app.tabs.length;
-  if (n) show(app.tabs[(app.tabs.findIndex(x => x.id === app.active) + step + n) % n].id);
+  const n = app.tabs.length,
+    at = app.tabs.findIndex(x => x.id === app.active);
+  // The start screen comes after the last tab
+  if (n) show(app.tabs[at < 0 ? (step > 0 ? 0 : n - 1) : (at + step + n) % n].id);
 }
 function rememberTabs() {
   settings.openTabs = app.tabs.filter(x => x.stored).map(x => x.node.Id);

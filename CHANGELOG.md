@@ -7,6 +7,7 @@
 - Files: "Open with..." in the menu of the right button opens one file in a program you choose. A server file is
   uploaded again on every save. On Windows it is the list of programs of Windows itself; scripts and programs from a
   server are not offered there, because the list could run them
+- The plus button next to the tabs shows the start screen, with the sessions used last, without closing anything
 - A server file opened in two programs is one copy on this computer now. Before, the program that saved last silently
   replaced what the other one had saved
 - Files dragged from the right panel to the left one, or while other tabs with files are open, arrive now

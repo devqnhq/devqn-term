@@ -279,6 +279,7 @@
   "New session": "Phiên mới",
   "New session here": "Phiên mới ở đây",
   "New snippet": "Lệnh mẫu mới",
+  "New tab": "Tab mới",
   "New tunnel": "Tunnel mới",
   "No X server found. Install VcXsrv (free), then reopen the session.": "Chưa có X server. Cài VcXsrv (miễn phí) rồi mở lại phiên.",
   "No X server is running on this computer": "Máy này chưa chạy X server",

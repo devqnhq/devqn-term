@@ -208,6 +208,26 @@ export default (feature, ctx) => {
     if (await app.js(`return !!document.querySelector('dialog[open]')`)) await app.click('Close');
     await until(async () => (await tabs(app)).length === 1, 'one tab');
   });
+  feature(A, 'the plus button shows the start screen, and what is opened there takes its place', async ({ app }) => {
+    const start = () => app.js(`return !!document.querySelector('.blank .home')`);
+    const on = () => app.js(`return document.querySelector('.tab.on span').textContent`);
+    const [first] = await tabs(app);
+    await app.click('New tab');
+    assert(await start());
+    assert.equal(await on(), 'New tab');
+    assert.deepEqual(await tabs(app), [first, 'New tab']);
+    await app.press('Ctrl', 'Shift', 'w');
+    assert(!(await start()), 'Ctrl+Shift+W leaves it');
+    assert.deepEqual(await tabs(app), [first], 'the open tab stays');
+    await app.click('New tab');
+    await app.click('Terminal on this computer');
+    await until(async () => !(await start()), 'the terminal in its place');
+    assert.equal((await tabs(app)).length, 2);
+    assert.notEqual(await on(), 'New tab');
+    await app.js(`document.querySelector('.tab.on .x').click()`);
+    await until(async () => (await tabs(app)).length === 1, 'one tab');
+    assert.equal(await on(), first);
+  });
   feature(A, 'snippets with questions, and recording what is typed', async ({ app }) => {
     await app.focusTerm();
     await app.click('Snippets');

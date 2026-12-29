@@ -34,6 +34,7 @@
     drag,
     fold,
     isSession,
+    leaveStart,
     newNode,
     openShell,
     openTab,
@@ -47,6 +48,7 @@
     saveSettings,
     settings,
     show,
+    showStart,
     split,
     toast,
     toasts,
@@ -332,6 +334,7 @@
     else if (mod && e.code === 'KeyT') openShell(t(shells[0]?.[0] ?? 'Default shell'), shells[0]?.[1] ?? []);
     else if (mod && e.code === 'KeyW') {
       if (current) closeTab(current);
+      else leaveStart();
     } else if ((e.ctrlKey || e.metaKey) && e.code === 'Comma') panel = 'settings';
     else if (e.ctrlKey && e.code === 'Tab') cycle(e.shiftKey ? -1 : 1);
     else if (e.key === 'F11') getCurrentWindow().setFullscreen((fullscreen = !fullscreen));
@@ -772,6 +775,12 @@
                 </button>
               </div>
             {/each}
+            {#if !current}<div class="tab on" role="tab" tabindex="0" aria-selected="true" {@attach reveal(true)}>
+                <Icon name="plus" size={13} /><span>{t('New tab')}</span>
+                <button class="flat x" aria-label={t('Close')} onclick={leaveStart}>
+                  <Icon name="close" size={11} />
+                </button>
+              </div>{/if}
           </div>
           {#if before || after}<button
               class="flat"
@@ -782,8 +791,11 @@
             >
               <Icon name="right" />
             </button>{/if}
+          <button class="flat" aria-label={t('New tab')} title={t('New tab')} onclick={showStart}>
+            <Icon name="plus" />
+          </button>
           <button
-            class="flat"
+            class="flat last"
             aria-label={t('All tabs')}
             title={t('All tabs')}
             onclick={e => openMenu(e, { kind: 'tabs' })}
@@ -1119,8 +1131,10 @@
     display: flex;
     overflow-x: auto;
     scrollbar-width: none;
-    flex: 1;
     min-width: 0;
+  }
+  .tabbar > .last {
+    margin-left: auto;
   }
   .every {
     max-height: min(60vh, 520px);
