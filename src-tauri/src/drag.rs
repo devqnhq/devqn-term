@@ -84,7 +84,7 @@ async fn walk(fs: &Fs, picks: &[Pick]) -> Result<Vec<Found>> {
             bail!(t!("This path is too long for Windows: {0}", to))
         }
         if dir {
-            for e in fs.list(&path).await?.into_iter().rev().filter(|e| !e.link) {
+            for e in fs.list_all(&path).await?.into_iter().rev().filter(|e| !e.link) {
                 let Entry { name, path, dir, size, modified, .. } = e;
                 todo.push_front((format!("{to}\\"), name, path, dir, size, modified))
             }
