@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Files: "Open with..." in the menu of the right button opens one file in a program you choose. A server file is
+  uploaded again on every save. On Windows it is the list of programs of Windows itself; scripts and programs from a
+  server are not offered there, because the list could run them
+- A server file opened in two programs is one copy on this computer now. Before, the program that saved last silently
+  replaced what the other one had saved
+
 ## 1.10.4
 
 - File panels and the session list: draw a square with the mouse to select, as on the desktop. `Ctrl` adds to the

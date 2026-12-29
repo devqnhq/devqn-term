@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
+  import { open as openFile } from '@tauri-apps/plugin-dialog';
   import { writeText } from '@tauri-apps/plugin-clipboard-manager';
   import { band } from './band';
   import ChmodDialog from './ChmodDialog.svelte';
@@ -85,12 +86,17 @@
     );
     if (file) edit = { path: x.path, ...file };
   }
-  const editOutside = (x: Entry) =>
+  const editOutside = (x: Entry, editor = settings.editor) =>
     pane.run(t('Opening...'), () =>
       pane.tab
-        ? invoke('edit_outside', { tab: pane.tab, path: x.path, editor: settings.editor })
-        : invoke('edit_local', { path: x.path, editor: settings.editor })
+        ? invoke('edit_outside', { tab: pane.tab, path: x.path, editor })
+        : invoke('edit_local', { path: x.path, editor })
     );
+  async function openWith(x: Entry) {
+    // Windows has its own list of programs, see edit.rs
+    const program = windows ? '?' : await openFile({ title: t('Choose the program'), multiple: false });
+    if (program) editOutside(x, program);
+  }
   /** F4 follows the editor chosen in Settings, on both sides. */
   const f4Outside = $derived(!!settings.editor);
   async function openLocal(x: Entry) {
@@ -304,7 +310,7 @@
   }
   const near = (e: MouseEvent) => {
     e.preventDefault();
-    menu = { x: Math.min(e.clientX, innerWidth - 240), y: Math.max(8, Math.min(e.clientY, innerHeight - 400)) };
+    menu = { x: Math.min(e.clientX, innerWidth - 240), y: Math.max(8, Math.min(e.clientY, innerHeight - 450)) };
   };
   const focus = (el: HTMLInputElement) => el.focus();
 </script>
@@ -511,6 +517,7 @@
             {t('Edit in another program')}{#if f4Outside}<kbd>F4</kbd>{/if}
           </button>{/if}
         {#if !pane.tab}<button onclick={() => openLocal(one)}>{t('Open with its program')}</button>{/if}
+        <button onclick={() => openWith(one)}>{t('Open with...')}</button>
         {#if pane.tab}<button onclick={() => showHistory(pane.tab, one.path)}>{t('Earlier versions')}</button>{/if}
       {/if}
       <hr />

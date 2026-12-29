@@ -13,6 +13,7 @@ Terminals and files:
 
 - PowerShell, CMD, WSL and Git Bash open and take Vietnamese text.
 - A serial port opens, and is free after the tab is closed.
+- "Open with..." shows the list of Windows, for a local and for a server file. Closing it opens nothing.
 - Files dragged from Explorer arrive. Deleted files on this computer go to the recycle bin. All drives are listed.
 - Signing in with Pageant, and X11 with VcXsrv.
 

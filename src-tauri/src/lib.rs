@@ -1497,9 +1497,13 @@ fn open_local(path: String) -> R<()> {
     tauri_plugin_opener::open_path(path, None::<&str>).map_err(text)
 }
 /// Opens a file of this computer in the editor chosen in Settings.
-#[tauri::command(async)]
-fn edit_local(path: String, editor: String) -> R<()> {
-    edit::start(&editor, std::path::Path::new(&path)).map_err(text)
+#[tauri::command]
+async fn edit_local(app: AppHandle, path: String, editor: String) -> R<()> {
+    // The question of Windows waits for an answer
+    tokio::task::spawn_blocking(move || edit::start(&app, &editor, std::path::Path::new(&path)))
+        .await
+        .map_err(text)?
+        .map_err(text)
 }
 #[tauri::command(async)]
 fn reveal_local(path: String) -> R<()> {

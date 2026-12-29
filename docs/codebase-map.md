@@ -14,7 +14,7 @@ Read this to find the file to change.
 | File operations, the same for local, SFTP and FTP | `files.rs` | `FileManager.svelte`, `FilePane.svelte`, `pane.svelte.ts` |
 | Transfer queue, name conflicts, comparing folders | `transfer.rs` | `Queue.svelte`, `ConflictDialog.svelte`, `SyncDialog.svelte`, `transfers.svelte.ts` |
 | Undo for servers | `history.rs` | `HistoryDialog.svelte`, `history.svelte.ts` |
-| Editing a server file in another program | `edit.rs` | `FileManager.svelte` |
+| Editing a server file in another program | `edit.rs` | `FilePane.svelte` |
 | Editing and comparing in the app | | `Editor.svelte`, `DiffDialog.svelte` |
 | Uploading what changes in a folder | `watch.rs` | `FileManager.svelte` |
 | RDP: connection, picture, keyboard | `rdp.rs`, `picture.rs`, `keyboard.rs` | `Screen.svelte` |

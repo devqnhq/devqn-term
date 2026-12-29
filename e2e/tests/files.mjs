@@ -435,6 +435,38 @@ export const steps = (feature, ctx, A, connect, D) => {
     await app.fill('Editor for files', '');
     await app.click('Done');
   });
+  feature(A, 'open with a chosen program, uploaded on every save', async ({ app }) => {
+    writeFileSync('/tmp/e2e with.sh', `#!/bin/bash\necho "$1" > /tmp/e2e-with\n`);
+    chmodSync('/tmp/e2e with.sh', 0o755);
+    sh('rm -f /tmp/e2e-with');
+    const started = () => until(() => sh('cat /tmp/e2e-with').trim(), 'the program to start');
+    await app.go(1, R);
+    await app.menu(1, 'drag.txt', 'Open with...');
+    await sleep(500);
+    assert(!existsSync('/tmp/e2e-with'), 'no program chosen, nothing opens');
+    await app.files('/tmp/e2e with.sh');
+    await app.menu(1, 'drag.txt', 'Open with...');
+    const f = await started();
+    await sleep(1200);
+    writeFileSync(f, 'chosen program\n');
+    await until(() => read('drag.txt') === 'chosen program\n', 'the upload', 15000);
+    // Opened again it is the same copy, with what is on the server now. Two copies would replace each other
+    await sleep(1500);
+    remote(`echo by someone else > '${R}/drag.txt'`);
+    sh('rm /tmp/e2e-with');
+    await app.files('/tmp/e2e with.sh');
+    await app.menu(1, 'drag.txt', 'Open with...');
+    assert.equal(await started(), f);
+    assert.equal(readFileSync(f, 'utf8'), 'by someone else\n');
+    await sleep(2500);
+    assert.equal(read('drag.txt'), 'by someone else\n', 'opening uploads nothing');
+    // A file of this computer opens itself, not a copy
+    sh(`rm /tmp/e2e-with; echo here > '${L}/0 with.txt'`);
+    await app.go(0, L);
+    await app.files('/tmp/e2e with.sh');
+    await app.menu(0, '0 with.txt', 'Open with...');
+    assert.equal(await started(), `${L}/0 with.txt`);
+  });
   feature(A, 'recent folders', async ({ app }) => {
     await app.js(`button('Recent folders', pane(1)).click()`);
     await until(

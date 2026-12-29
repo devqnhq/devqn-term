@@ -41,6 +41,6 @@ change the public key without a plan: installed copies trust only the one they c
 - Never write a password to a file, a log or an error message, and never read passwords while importing.
 - Never give the page a password. The only exception is VNC, where the page speaks the protocol.
 - Never trust data from a server: names go through `files::safe_name`, and files that would run as a program are not
-  opened directly (`PROGRAMS` in `edit.rs`).
+  opened directly, nor offered in the "Open with" list of Windows (`PROGRAMS` in `edit.rs`).
 - Never make a new key when the old one cannot be read. What it protects would be lost.
 - Never loosen the content security policy in `tauri.conf.json` to make something work.
