@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.11.0
 
 - Windows: files and folders can be dragged out of the window, to Explorer, the desktop or another program. Those of a
   server are copied by Windows, with its own progress window. They are only copied, never moved
