@@ -7,6 +7,7 @@
   server are not offered there, because the list could run them
 - A server file opened in two programs is one copy on this computer now. Before, the program that saved last silently
   replaced what the other one had saved
+- Files dragged from the right panel to the left one, or while other tabs with files are open, arrive now
 
 ## 1.10.4
 

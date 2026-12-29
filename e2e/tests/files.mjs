@@ -206,6 +206,13 @@ export const steps = (feature, ctx, A, connect, D) => {
     await app.drag(await app.grip(0, 'drag.txt'), [b[0] + b[2] / 2, b[1] + b[3] - 15]);
     await until(() => read('drag.txt') === 'dragged\n', 'the dragged file');
   });
+  feature(A, 'drag files back from the other side', async ({ app }) => {
+    remote(`echo back > ${R}/back.txt`);
+    await refresh(app);
+    const b = await app.box(`return pane(0).querySelector('.rows')`);
+    await app.drag(await app.grip(1, 'back.txt'), [b[0] + b[2] / 2, b[1] + b[3] - 15]);
+    await until(() => here('back.txt') === 'back\n', 'the dragged file');
+  });
   feature(A, 'a square drawn with the mouse selects files', async ({ app }) => {
     sh(`mkdir -p ${L}/square/dir; cd ${L}/square; for i in $(seq 10 99); do echo $i > f$i.txt; done`);
     await app.go(0, L + '/square');

@@ -222,6 +222,8 @@
     });
   }
   function dropped() {
+    // Every pane hears this, also those of other tabs. Only the one the drag began in may act
+    if (!from) return;
     const was = dragged.on;
     from = null;
     dragged.on = false;
