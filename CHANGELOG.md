@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.10.4
 
 - File panels and the session list: draw a square with the mouse to select, as on the desktop. `Ctrl` adds to the
   selection. To move files or sessions, drag them by the picture or the name
