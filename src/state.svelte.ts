@@ -241,13 +241,16 @@ export function show(id: string) {
   }
   app.active = id;
 }
+/** The tab that had the focus before the start screen. */
+let before = '';
 /** Shows the start screen next to the open tabs. What is opened from it takes its place, see `show`. */
 export function showStart() {
+  if (app.active) before = app.active;
   if (!app.panes.includes('')) app.panes[Math.max(0, app.panes.indexOf(app.active))] = '';
   app.active = '';
 }
 export function leaveStart() {
-  const id = app.panes.find(Boolean) || app.tabs.at(-1)?.id;
+  const id = app.tabs.find(x => x.id === before)?.id ?? (app.panes.find(Boolean) || app.tabs.at(-1)?.id);
   if (id) show(id);
 }
 export function split(count: number) {
@@ -255,6 +258,8 @@ export function split(count: number) {
   const rest = app.tabs.map(x => x.id).filter(id => !on.includes(id));
   const keep = [app.active, ...on.filter(id => id !== app.active), ...rest].filter(Boolean).slice(0, count);
   app.panes = Array.from({ length: count }, (_, i) => keep[i] ?? '');
+  // The start screen had the focus, and is gone
+  if (!app.panes.includes('')) app.active = keep[0];
 }
 export async function closeTab(tab: Tab, ask = true) {
   if (

@@ -223,7 +223,20 @@ export default (feature, ctx) => {
     await app.click('Terminal on this computer');
     await until(async () => !(await start()), 'the terminal in its place');
     assert.equal((await tabs(app)).length, 2);
-    assert.notEqual(await on(), 'New tab');
+    const shell = await on();
+    assert.notEqual(shell, 'New tab');
+    const go = name =>
+      app.js(`[...document.querySelectorAll('.tab')].find(x => x.innerText.trim() === arguments[0]).click()`, name);
+    await go(first);
+    await app.click('New tab');
+    await app.js(`document.querySelector('.tab.on .x').click()`);
+    const back = await on();
+    await app.click('New tab');
+    await app.click('Split the window');
+    await app.click('One pane');
+    const after = await on();
+    assert.deepEqual([back, after], [first, first], 'back to the tab from before, and a tab on screen has the focus');
+    await go(shell);
     await app.js(`document.querySelector('.tab.on .x').click()`);
     await until(async () => (await tabs(app)).length === 1, 'one tab');
     assert.equal(await on(), first);
