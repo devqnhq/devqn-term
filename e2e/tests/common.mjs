@@ -39,6 +39,8 @@ export async function session(
 }
 export const node = name =>
   `return [...document.querySelectorAll('.tree [data-node]')].find(n => n.querySelector('.name').textContent === ${JSON.stringify(name)})`;
+/** The name of a session, which moves it when dragged. */
+export const grip = name => node(name) + `?.querySelector('.name')`;
 export async function nodeMenu(app, name, item) {
   await app.at(...(await app.middle(node(name))), 2);
   await app.click(item);

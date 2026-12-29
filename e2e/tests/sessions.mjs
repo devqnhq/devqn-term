@@ -1,6 +1,20 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { App } from '../app.mjs';
-import { assert, closeAll, node, nodeMenu, online, open, session, sh, sleep, tabMenu, tabs, until } from './common.mjs';
+import {
+  assert,
+  closeAll,
+  grip,
+  node,
+  nodeMenu,
+  online,
+  open,
+  session,
+  sh,
+  sleep,
+  tabMenu,
+  tabs,
+  until
+} from './common.mjs';
 
 export default (feature, ctx) => {
   const A = 'Sessions';
@@ -81,7 +95,7 @@ export default (feature, ctx) => {
     assert(x.Note === 'tầng hai' && x.Opt.color && s.some(n => n.Kind === 'Folder' && n.Name === 'Công ty'));
   });
   feature(A, 'dragging shows what moves and where it would go', async ({ app }) => {
-    const from = await app.middle(node('Máy kế toán'));
+    const from = await app.middle(grip('Máy kế toán'));
     const move = async to => {
       await app.mouse(App.to(...to), App.to(to[0] + 1, to[1]));
       await sleep(100);
@@ -106,8 +120,32 @@ export default (feature, ctx) => {
     assert.deepEqual(await move(from), idle, 'nothing is left after the drop');
     assert.equal(JSON.stringify(saved().Sessions), before);
   });
+  feature(A, 'a square drawn with the mouse selects sessions', async ({ app }) => {
+    const all = await app.js(`return [...document.querySelectorAll('.tree .name')].map(x => x.textContent)`);
+    const on = () => app.js(`return [...document.querySelectorAll('.tree .sel .name')].map(x => x.textContent)`);
+    const before = JSON.stringify(saved().Sessions);
+    const spot = async name => {
+      const b = await app.box(node(name));
+      return [b[0] + b[2] - 6, b[1] + b[3] / 2];
+    };
+    assert(all.length >= 3, `enough sessions: ${all}`);
+    const [a, b] = [await spot(all[0]), await spot(all[2])];
+    await app.mouse(App.to(...a), App.down(), App.to(a[0] - 20, a[1] + 10), App.to(b[0] - 60, b[1]));
+    assert.deepEqual(await on(), all.slice(0, 3));
+    await app.shot(`${ctx.out}/square-sessions.png`);
+    await app.mouse(App.to(b[0] - 60, a[1] + 8), App.up());
+    assert.deepEqual(await on(), all.slice(0, 1), 'the click at the end changes nothing');
+    // From the empty space below, upwards
+    const t = await app.box(`return document.querySelector('.tree')`);
+    const low = [t[0] + 80, t[1] + t[3] - 60];
+    const last = await spot(all.at(-1));
+    await app.mouse(App.to(...low), App.down(), App.to(low[0], low[1] - 20), App.to(low[0] + 30, last[1]), App.up());
+    assert.deepEqual(await on(), all.slice(-1));
+    assert.equal(JSON.stringify(saved().Sessions), before, 'nothing moved, opened or closed');
+    await app.press('Escape');
+  });
   feature(A, 'drag into a folder, select several, delete with the keyboard', async ({ app }) => {
-    await app.drag(await app.middle(node('Máy kế toán')), await app.middle(node('Công ty')));
+    await app.drag(await app.middle(grip('Máy kế toán')), await app.middle(node('Công ty')));
     await until(
       () => saved().Sessions.find(n => n.Name === 'Công ty').Children.length === 1,
       'the session in the folder'
@@ -126,7 +164,7 @@ export default (feature, ctx) => {
     await until(() => saved().Sessions.length === 1 && saved().Sessions[0].Children.length === 2, 'the new folder');
     // Back to the top
     const b = await app.box(`return document.querySelector('.tree')`);
-    await app.drag(await app.middle(node('web')), [b[0] + 80, b[1] + b[3] - 60]);
+    await app.drag(await app.middle(grip('web')), [b[0] + 80, b[1] + b[3] - 60]);
     await until(() => saved().Sessions.length === 2, 'web at the top');
   });
   feature(A, 'connect to all sessions in a folder', async ({ app }) => {

@@ -203,8 +203,42 @@ export const steps = (feature, ctx, A, connect, D) => {
     writeFileSync(L + '/drag.txt', 'dragged\n');
     await refresh(app);
     const b = await app.box(`return pane(1).querySelector('.rows')`);
-    await app.drag(await app.file(0, 'drag.txt'), [b[0] + b[2] / 2, b[1] + b[3] - 15]);
+    await app.drag(await app.grip(0, 'drag.txt'), [b[0] + b[2] / 2, b[1] + b[3] - 15]);
     await until(() => read('drag.txt') === 'dragged\n', 'the dragged file');
+  });
+  feature(A, 'a square drawn with the mouse selects files', async ({ app }) => {
+    sh(`mkdir -p ${L}/square/dir; cd ${L}/square; for i in $(seq 10 99); do echo $i > f$i.txt; done`);
+    await app.go(0, L + '/square');
+    const on = () => app.js(`return [...pane(0).querySelectorAll('.f.on .name b')].map(b => b.textContent)`);
+    const note = () => app.js(`return pane(0).querySelector('.note').innerText`);
+    // The empty part of a row, next to the size
+    const spot = async name => {
+      const b = await app.box(
+        `return [...pane(0).querySelectorAll('.f')].find(f => f.querySelector('b').textContent === arguments[0])`,
+        name
+      );
+      return [b[0] + b[2] - 30, b[1] + b[3] / 2];
+    };
+    const [a, b] = [await spot('dir'), await spot('f12.txt')];
+    await app.mouse(App.to(...a), App.down(), App.to(a[0] - 40, a[1] + 20), App.to(b[0] - 150, b[1]));
+    assert.deepEqual(await on(), ['dir', 'f10.txt', 'f11.txt', 'f12.txt']);
+    assert(await app.js(`return !!document.querySelector('.band') && !document.querySelector('.ghost')`), 'a square');
+    await app.shot(`${ctx.out}/square-files.png`);
+    // Back a little: what is no longer covered is let go
+    const c = await spot('f10.txt');
+    await app.mouse(App.to(c[0] - 150, c[1]), App.up());
+    assert.deepEqual(await on(), ['dir', 'f10.txt'], 'the click at the end changes nothing');
+    assert(await app.js(`return !document.querySelector('.band')`), 'the square is gone');
+    assert(existsSync(`${L}/square/f10.txt`), 'nothing moved into the folder');
+    await app.pick(0, 'f11.txt');
+    assert.deepEqual(await on(), ['f11.txt'], 'the next click selects again');
+    // Past the end of the panel the list goes on by itself
+    const r = await app.box(`return pane(0).querySelector('.rows')`);
+    await app.mouse(App.to(...a), App.down(), App.to(a[0] - 40, a[1] + 20), App.to(a[0] - 60, r[1] + r[3] + 25));
+    await until(async () => (await note()).startsWith('91 '), 'the whole list to be selected');
+    await app.mouse(App.up());
+    assert((await note()).startsWith('91 '));
+    await app.go(0, L);
   });
   feature(A, 'pause and continue a large upload', async ({ app }) => {
     sh(`head -c 40000000 /dev/urandom > ${L}/huge.bin`);

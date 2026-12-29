@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- File panels and the session list: draw a square with the mouse to select, as on the desktop. `Ctrl` adds to the
+  selection. To move files or sessions, drag them by the picture or the name
 - The names of buttons show sooner under the pointer, and also on computers where Windows did not show them
 - A button below the session list moves it to the right of the window, and back
 - The session list can be hidden, with the first button of the toolbar or `Ctrl+Shift+B`

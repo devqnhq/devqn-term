@@ -3,6 +3,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { writeText } from '@tauri-apps/plugin-clipboard-manager';
+  import { band } from './band';
   import ChmodDialog from './ChmodDialog.svelte';
   import Editor from './Editor.svelte';
   import FindDialog from './FindDialog.svelte';
@@ -138,6 +139,23 @@
     if (y < rows.scrollTop) rows.scrollTop = i ? y : 0;
     else if (y + ROW > rows.scrollTop + rows.clientHeight) rows.scrollTop = y + ROW - rows.clientHeight;
   }
+  const GRIP = '.f:not(.back) :is(svg, b)';
+  let base: ReadonlySet<string> = new Set();
+  const square = band({
+    grip: GRIP,
+    begin: add => {
+      base = add ? pane.picked : new Set();
+      rows.focus({ preventScroll: true });
+    },
+    over: (top, bottom) => {
+      const row = (y: number) => Math.max(0, Math.floor(y / ROW) + (pane.parent === null ? 0 : -1));
+      // Only the row ".." is covered
+      const none = pane.parent !== null && bottom < ROW;
+      const list = none ? [] : pane.shown.slice(row(top), row(bottom) + 1).map(x => x.path);
+      pane.picked = new Set([...base, ...list]);
+      if (list.length) [anchor, pane.cursor] = [list[0], list.at(-1)!];
+    }
+  });
   let word = '',
     wordAt = 0;
   function key(e: KeyboardEvent) {
@@ -395,6 +413,7 @@
     tabindex="0"
     bind:this={rows}
     bind:clientHeight={height}
+    {@attach square}
     onscroll={() => (top = rows.scrollTop)}
     onkeydown={key}
     onclick={e => {
@@ -440,7 +459,8 @@
           title="{x.name}{x.dir ? '' : '\n' + size(x.size)}{x.modified ? '\n' + when(x.modified) : ''}"
           data-dir={x.dir ? x.path : undefined}
           onpointerdown={e => {
-            if (e.button === 0 && !e.shiftKey && !e.ctrlKey) from = { x: e.clientX, y: e.clientY, entry: x };
+            if (e.button === 0 && !e.shiftKey && !e.ctrlKey && (e.target as Element).closest(GRIP))
+              from = { x: e.clientX, y: e.clientY, entry: x };
           }}
           onclick={e => pick(e, x)}
           onkeydown={() => {}}

@@ -304,6 +304,14 @@ export class App {
       name
     );
   }
+  /** The name of a file, which moves it when dragged. Elsewhere in the row a drag selects. */
+  grip(side, name) {
+    return this.middle(
+      `return [...pane(arguments[0]).querySelectorAll('.f .name b')].find(b => b.textContent === arguments[1])`,
+      side,
+      name
+    );
+  }
   async pick(side, name) {
     await this.at(...(await this.file(side, name)));
   }

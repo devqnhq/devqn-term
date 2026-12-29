@@ -20,6 +20,7 @@
   import Terminal from './Terminal.svelte';
   import ToolsDialog from './ToolsDialog.svelte';
   import Tree from './Tree.svelte';
+  import { band } from './band';
   import TunnelDialog from './TunnelDialog.svelte';
   import Vnc from './Vnc.svelte';
   import {
@@ -197,8 +198,26 @@
   const nodeAt = (e: PointerEvent) =>
     document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-node]')?.dataset.node ?? '';
   function grab(e: PointerEvent, node: Node) {
-    if (e.button === 0 && !q) grabbed = { node, x: e.clientX, y: e.clientY };
+    if (e.button === 0 && !q && (e.target as Element).closest(GRIP)) grabbed = { node, x: e.clientX, y: e.clientY };
   }
+  const GRIP = '[data-node] :is(svg, .name)';
+  let tree = $state<HTMLDivElement>()!,
+    base: string[] = [];
+  const square = band({
+    grip: GRIP,
+    begin: add => (base = add ? app.picked : []),
+    over: (top, bottom) => {
+      const y = tree.getBoundingClientRect().top - tree.scrollTop;
+      const list = [...tree.querySelectorAll<HTMLElement>('[data-node]')]
+        .filter(row => {
+          const r = row.getBoundingClientRect();
+          return r.top - y <= bottom && r.bottom - y >= top;
+        })
+        .map(row => row.dataset.node!);
+      app.picked = [...new Set([...base, ...list])];
+      app.selected = list[0] ?? base[0] ?? '';
+    }
+  });
   const hideName = $derived(settings.sidebarHidden ? t('Show the session list') : t('Hide the session list'));
   function hideList() {
     settings.sidebarHidden = !settings.sidebarHidden;
@@ -653,6 +672,8 @@
         class={['tree', { carrying: carried, outside: carried?.top }]}
         role="tree"
         tabindex="-1"
+        bind:this={tree}
+        {@attach square}
         onkeydown={treeKeys}
         oncontextmenu={e => {
           if (!(e.target as HTMLElement).closest('[data-node]')) {

@@ -30,6 +30,7 @@ Read this to find the file to change.
 | Questions to the user while connecting | `ask.rs` | `AskDialog.svelte` |
 | Translations | `i18n.rs` | `i18n.svelte.ts`, `locales/` |
 | Names of buttons under the pointer | | `tips.ts`, `.tip` in `app.css` |
+| Selecting with a square, in files and sessions | | `band.ts`, `.band` in `app.css` |
 
 Other places:
 
