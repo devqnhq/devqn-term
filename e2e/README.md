@@ -23,7 +23,7 @@ What went wrong is in `/tmp/e2e-out`, with a picture of the window for each fail
 | -------------- | -------------------------------------------------------------------------------------------- |
 | `sessions.mjs` | Session list, keychain, folders, search, tabs, import, export                                |
 | `terminal.mjs` | SSH, local, Telnet and serial terminals, clipboard, panes, snippets, reconnecting, X11, logs |
-| `files.mjs`    | File manager, over SFTP. `ftp.mjs` repeats it over FTP and FTPS                              |
+| `files.mjs`    | File manager, over SFTP. `ftp.mjs` repeats it over FTP and FTPS, and tries a jump host       |
 | `network.mjs`  | Tunnels, jump hosts, one command on many servers, tools, keys, file servers                  |
 | `remote.mjs`   | RDP and VNC                                                                                  |
 | `update.mjs`   | Looking for a new version, and refusing one that is not ours                                 |
