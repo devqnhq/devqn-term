@@ -479,8 +479,8 @@ export default (feature, ctx) => {
       { kind: 'SFTP', name: 'other', port: 2298, user: 'tester', password: 'test123' },
       'Save and connect'
     );
-    await sleep(600);
-    if (await app.has('SHA256:')) await app.click('Trust and connect');
+    await until(() => app.has('SHA256:'), 'the question about the new server', 20000);
+    await app.click('Trust and connect');
     await online(app, 'other');
     await app.js(
       `const s = [...document.querySelectorAll('select[aria-label="Left side"]')].filter(seen)[0]; s.selectedIndex = [...s.options].findIndex(o => o.text === 'files'); s.dispatchEvent(new Event('change', { bubbles: true }))`
