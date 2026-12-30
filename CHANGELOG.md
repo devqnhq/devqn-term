@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.11.1
 
 - File panels and the session list: what is selected can be dragged from anywhere in its rows, as in Explorer. Before,
   only the picture and the name worked, and elsewhere the drag started a new selection
