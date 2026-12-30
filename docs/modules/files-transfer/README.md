@@ -32,7 +32,9 @@ and gives it back when the pointer returns.
 - Only copying is offered. If moving were too, the other program could delete the source.
 - A stream that ends early looks like a whole file to Explorer. So `Content::fill` compares with the size, and answers
   with an error.
-- Everything runs on a thread of its own, because reading from a server would stop the window.
+- Everything runs on a thread of its own, because reading from a server would stop the window. During the drag that is
+  not enough, because the thread shares its input with the window. So until the button is released, a list that takes
+  over 0.3 seconds is answered with `E_PENDING`, and goes on in the background.
 
 ## Automatic upload
 

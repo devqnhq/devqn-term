@@ -23,6 +23,7 @@ use tokio::{
     runtime::Handle,
     sync::oneshot,
     task::JoinHandle,
+    time::{Instant, timeout_at},
 };
 use tokio_util::sync::{CancellationToken, DropGuard};
 use windows::{
@@ -46,6 +47,9 @@ use windows::{
     core::{BOOL, HRESULT, Ref, implement},
 };
 
+/// "Not yet, ask again". The bindings keep it with the ones for Internet Explorer.
+const E_PENDING: HRESULT = HRESULT(0x8000000A_u32 as i32);
+
 /// A file or folder below what is dragged.
 #[derive(Clone, Debug)]
 struct Found {
@@ -59,7 +63,7 @@ struct Found {
 
 /// Everything below the picked files and folders, each folder before what is in it. Like the queue, it leaves out links
 /// inside of folders, because they can lead in a circle.
-async fn walk(fs: &Fs, picks: &[Pick]) -> Result<Vec<Found>> {
+async fn walk(fs: &Fs, picks: &[Pick], stop: &CancellationToken) -> Result<Vec<Found>> {
     let mut todo = VecDeque::new();
     for p in picks {
         let (mut dir, mut size, mut modified) = (p.dir, 0, 0);
@@ -71,6 +75,10 @@ async fn walk(fs: &Fs, picks: &[Pick]) -> Result<Vec<Found>> {
     }
     let (mut all, mut taken) = (vec![], HashSet::new());
     while let Some((into, name, path, dir, size, modified)) = todo.pop_front() {
+        // Only between two folders: a request cut short would spoil a connection that the panel shares
+        if stop.is_cancelled() {
+            bail!(t!("Stopped."))
+        }
         let name = files::safe_name(&name);
         let mut to = format!("{into}{name}");
         let mut n = 1;
@@ -94,6 +102,15 @@ async fn walk(fs: &Fs, picks: &[Pick]) -> Result<Vec<Found>> {
     Ok(all)
 }
 
+/// The list on its way from the server.
+struct Listing {
+    task: JoinHandle<Result<(Fs, Vec<Found>)>>,
+    /// How long a program that is only passed over may wait for it.
+    patience: Instant,
+    /// Stops it when nobody wants it any more.
+    _stop: DropGuard,
+}
+
 /// What is dragged. The program it was dropped on can hold it longer than the drag lasts.
 struct Source {
     queue: Arc<Queue>,
@@ -103,31 +120,61 @@ struct Source {
     /// A connection of its own over FTP, so the panel keeps working.
     fs: OnceCell<Fs>,
     list: OnceCell<Vec<Found>>,
+    listing: RefCell<Option<Listing>>,
+    /// The button is still down. Our window shares its input with this thread, so nothing here may take long.
+    hovering: Cell<bool>,
     /// The other program copies in the background, after the drag.
     copying: Cell<bool>,
-    error: RefCell<Option<String>>,
+    /// What failed, and why. A file that arrives when asked for again is taken off.
+    errors: RefCell<Vec<(String, String)>>,
     done: RefCell<Option<oneshot::Sender<Result<()>>>>,
 }
 impl Source {
-    fn list(&self) -> Result<&[Found]> {
+    fn list(&self) -> std::result::Result<&[Found], HRESULT> {
         if self.list.get().is_none() {
-            let (fs, list) = self.rt.block_on(async {
-                let fs = self.queue.worker(&self.tab).await?;
-                let list = walk(&fs, &self.picks).await?;
-                anyhow::Ok((fs, list))
-            })?;
+            let mut listing = self.listing.borrow_mut();
+            let l = listing.get_or_insert_with(|| self.ask());
+            let r = self.rt.block_on(async {
+                if self.hovering.get() {
+                    timeout_at(l.patience, &mut l.task).await.ok()
+                } else {
+                    Some((&mut l.task).await)
+                }
+            });
+            let Some(r) = r else { return Err(E_PENDING) };
+            *listing = None;
+            let (fs, list) =
+                r.map_err(anyhow::Error::from).and_then(|r| r).map_err(|e| self.failed(String::new(), e))?;
+            self.arrived("");
             let _ = (self.fs.set(fs), self.list.set(list));
         }
-        Ok(self.list.get().context("list")?)
+        self.list.get().map(Vec::as_slice).ok_or(E_UNEXPECTED)
+    }
+    fn ask(&self) -> Listing {
+        let (queue, tab, picks) = (self.queue.clone(), self.tab.clone(), self.picks.clone());
+        let stop = CancellationToken::new();
+        let s = stop.clone();
+        let task = self.rt.spawn(async move {
+            let fs = queue.worker(&tab).await?;
+            let list = walk(&fs, &picks, &s).await?;
+            Ok((fs, list))
+        });
+        Listing { task, patience: Instant::now() + Duration::from_millis(300), _stop: stop.drop_guard() }
     }
     /// Windows only gets a number. The reason is told in our own window.
-    fn failed(&self, e: anyhow::Error) -> HRESULT {
-        self.error.borrow_mut().get_or_insert(format!("{e:#}"));
+    fn failed(&self, what: String, e: anyhow::Error) -> HRESULT {
+        let mut errors = self.errors.borrow_mut();
+        if errors.iter().all(|(w, _)| *w != what) {
+            errors.push((what, format!("{e:#}")))
+        }
         STG_E_READFAULT
+    }
+    fn arrived(&self, what: &str) {
+        self.errors.borrow_mut().retain(|(w, _)| w != what)
     }
     fn finish(&self) {
         if let Some(done) = self.done.take() {
-            let _ = done.send(self.error.take().map_or(Ok(()), |e| Err(anyhow!(e))));
+            let _ = done.send(self.errors.take().into_iter().next().map_or(Ok(()), |(_, e)| Err(anyhow!(e))));
         }
     }
 }
@@ -228,7 +275,7 @@ impl IDataObject_Impl for Data_Impl {
         if self.0.tab.is_empty() {
             return paths(self.0.picks.iter().map(|p| p.path.as_ref())).map(memory);
         }
-        let list = self.0.list().map_err(|e| self.0.failed(e))?;
+        let list = self.0.list()?;
         if f.cfFormat == formats().0 {
             let keep_time = self.0.queue.keeps_time();
             let mut all = (list.len() as u32).to_le_bytes().to_vec();
@@ -372,11 +419,16 @@ impl ISequentialStream_Impl for Content_Impl {
             std::slice::from_raw_parts_mut(to.cast::<u8>(), len as usize)
         };
         let (n, code) = match self.fill(buf) {
-            Ok(n) => (n, if n == buf.len() { S_OK } else { S_FALSE }),
+            Ok(n) => {
+                if self.at.get() >= self.file.size {
+                    self.source.arrived(&self.file.to)
+                }
+                (n, if n == buf.len() { S_OK } else { S_FALSE })
+            }
             Err(e) => {
                 // Asked again, it starts over from the same place
                 self.pipe.take();
-                (0, self.source.failed(e.context(self.file.to.clone())))
+                (0, self.source.failed(self.file.to.clone(), e.context(self.file.to.clone())))
             }
         };
         // SAFETY: valid, or null when the caller does not want to know
@@ -460,6 +512,7 @@ impl Home {
 #[implement(IDropSource, Agile = false)]
 struct Hand {
     home: Home,
+    source: Rc<Source>,
     /// The pointer came back to our window, where the page takes over again.
     back: Rc<Cell<bool>>,
 }
@@ -477,6 +530,7 @@ impl IDropSource_Impl for Hand_Impl {
             return S_OK;
         }
         // Some programs fetch everything before the drop ends. Our window must not wait for that
+        self.source.hovering.set(false);
         self.home.share_input(false);
         DRAGDROP_S_DROP
     }
@@ -510,14 +564,16 @@ pub async fn out(app: AppHandle, window: isize, queue: Arc<Queue>, tab: String, 
             rt,
             fs: Default::default(),
             list: Default::default(),
+            listing: Default::default(),
+            hovering: false.into(),
             copying: false.into(),
-            error: None.into(),
+            errors: Default::default(),
             done: Some(done).into(),
         });
         // SAFETY: OLE is closed on the thread that opened it, after everything that uses it
         unsafe {
             if let Err(e) = OleInitialize(None) {
-                let _ = source.failed(e.into());
+                let _ = source.failed(String::new(), e.into());
                 return;
             }
             drag(&app, home, source);
@@ -542,10 +598,12 @@ fn drag(app: &AppHandle, home: Home, source: Rc<Source>) {
         }
         let _ = app.emit("dragged", "out");
         let back = Rc::new(Cell::new(false));
-        let hand: IDropSource = Hand { home, back: back.clone() }.into();
+        let hand: IDropSource = Hand { home, source: source.clone(), back: back.clone() }.into();
+        source.hovering.set(true);
         home.share_input(true);
         // SAFETY: both objects outlive the call
         let r = unsafe { DoDragDrop(&data, &hand, DROPEFFECT_COPY, &mut DROPEFFECT::default()) };
+        source.hovering.set(false);
         home.share_input(false);
         if back.get() {
             let _ = app.emit("dragged", "back");
@@ -553,7 +611,7 @@ fn drag(app: &AppHandle, home: Home, source: Rc<Source>) {
         }
         let _ = app.emit("dragged", "end");
         if let Err(e) = r.ok() {
-            let _ = source.failed(e.into());
+            let _ = source.failed(String::new(), e.into());
         }
         break;
     }
@@ -579,8 +637,10 @@ mod tests {
             rt: rt.handle().clone(),
             fs: Default::default(),
             list: Default::default(),
+            listing: Default::default(),
+            hovering: false.into(),
             copying: false.into(),
-            error: None.into(),
+            errors: Default::default(),
             done: None.into(),
         })
     }
@@ -629,6 +689,28 @@ mod tests {
         }
     }
     #[test]
+    fn a_slow_server_does_not_hold_up_a_drag_that_only_passes_by() {
+        let (dir, rt) = (tempfile::tempdir().unwrap(), tokio::runtime::Runtime::new().unwrap());
+        std::fs::write(dir.path().join("a"), "0123456789").unwrap();
+        let mut source = server(dir.path(), &["a"], &rt);
+        Rc::get_mut(&mut source).unwrap().queue = Queue::new(Arc::new(|_| {
+            Box::pin(async {
+                tokio::time::sleep(Duration::from_secs(3)).await;
+                Some(Fs::Local)
+            })
+        }));
+        source.hovering.set(true);
+        let data: IDataObject = Data(source.clone()).into();
+        let start = Instant::now();
+        for _ in 0..20 {
+            assert_eq!(read(&data, 0), Err(E_PENDING));
+        }
+        assert!(start.elapsed() < Duration::from_secs(2), "it waits once, not every time");
+        assert!(source.errors.borrow().is_empty());
+        source.hovering.set(false);
+        assert_eq!(read(&data, 0).unwrap(), b"0123456789");
+    }
+    #[test]
     fn a_file_that_ends_too_early_is_an_error() {
         let (dir, rt) = (tempfile::tempdir().unwrap(), tokio::runtime::Runtime::new().unwrap());
         let file = dir.path().join("a");
@@ -638,9 +720,12 @@ mod tests {
         std::fs::write(&file, "0123").unwrap();
         let data: IDataObject = Data(source.clone()).into();
         assert_eq!(read(&data, 0), Err(STG_E_READFAULT));
-        assert!(source.error.borrow().is_some());
+        assert_eq!(source.errors.borrow().len(), 1);
         std::fs::remove_file(&file).unwrap();
         assert_eq!(read(&data, 0), Err(STG_E_READFAULT));
+        std::fs::write(&file, "0123456789").unwrap();
+        assert_eq!(read(&data, 0).unwrap(), b"0123456789");
+        assert!(source.errors.borrow().is_empty(), "it arrived in the end");
     }
     #[test]
     fn names_of_a_server_stay_apart_and_inside_the_folder() {
@@ -648,9 +733,11 @@ mod tests {
         let file = dir.path().join("a.txt");
         std::fs::write(&file, "").unwrap();
         let pick = |n: &str| Pick { path: file.to_string_lossy().into(), name: n.into(), dir: false, to: None };
-        let all = rt.block_on(walk(&Fs::Local, &[pick("a.txt"), pick("A.txt"), pick("..\\..\\b")])).unwrap();
+        let all = rt
+            .block_on(walk(&Fs::Local, &[pick("a.txt"), pick("A.txt"), pick("..\\..\\b")], &Default::default()))
+            .unwrap();
         let names: Vec<_> = all.iter().map(|f| f.to.as_str()).collect();
         assert_eq!(names, ["a.txt", "A (1).txt", ".._.._b"]);
-        assert!(rt.block_on(walk(&Fs::Local, &[pick(&"x".repeat(260))])).is_err());
+        assert!(rt.block_on(walk(&Fs::Local, &[pick(&"x".repeat(260))], &Default::default())).is_err());
     }
 }

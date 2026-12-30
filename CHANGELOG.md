@@ -4,6 +4,8 @@
 
 - File panels and the session list: what is selected can be dragged from anywhere in its rows, as in Explorer. Before,
   only the picture and the name worked, and elsewhere the drag started a new selection
+- Windows: dragging a large folder of a server across another program no longer makes the window stand still
+- Windows: a file dragged out that arrives at the second try is no longer reported as failed
 
 ## 1.11.0
 
