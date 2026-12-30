@@ -3,4 +3,8 @@ ignore = [
   # zbus: Linux only, not in the Windows installer. The Tauri plugins still need zbus 5, the fix is in 6.9.0.
   # Remove this line when they move to zbus 6.
   "RUSTSEC-2026-0724",
+  # zbus 4 and zvariant 4: only listed in Cargo.lock, for a feature that is off, so never compiled. Those that are used
+  # are patched. Remove these lines when zbus 4 leaves Cargo.lock.
+  "RUSTSEC-2026-0740",
+  "RUSTSEC-2026-0741",
 ]
