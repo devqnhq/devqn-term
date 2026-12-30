@@ -6,6 +6,7 @@ Read this to find the file to change.
 | --- | --- | --- |
 | Commands called by the interface, start of the app | `lib.rs` | |
 | Window, tabs, panes, menus, shortcuts | | `App.svelte`, `state.svelte.ts`, `keys.ts` |
+| A tab in a window of its own | `open_window`, `move_output` in `lib.rs` | `Alone.svelte`, `away` in `App.svelte` |
 | SSH: signing in, jump hosts, SFTP channel | `ssh.rs` | `Terminal.svelte` |
 | Local shells, serial ports | `term.rs` | `Terminal.svelte` |
 | Telnet, port scan, DNS, ping, Wake-on-LAN | `net.rs` | `Terminal.svelte`, `ToolsDialog.svelte` |

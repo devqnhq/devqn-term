@@ -64,6 +64,10 @@ export interface Tab {
   /** Name and color given to this tab only. */
   title?: string;
   color?: string;
+  /** Shown in a window of its own. The tab stays in the main window, which only marks its place. */
+  away?: boolean;
+  /** The connection dropped, and the tab connects again in a moment. */
+  waiting?: boolean;
 }
 
 export interface Entry {

@@ -40,6 +40,59 @@ export default (feature, ctx) => {
     );
     await app.click(item);
   };
+  feature(A, 'a tab moves to its own window and back, and the session stays connected', async ({ app }) => {
+    await session(app, { name: 'away', port: 2299, user: 'tester', password: 'test123' }, 'Save and connect');
+    await until(
+      async () => (await app.has('SHA256:')) || (await app.js(`return !!document.querySelector('.tab i.on')`)),
+      'an answer'
+    );
+    if (await app.has('SHA256:')) await app.click('Trust and connect');
+    await online(app, 'away');
+    await app.run('rm -f away.txt; echo "before: đường"; echo pid=$$');
+    const pid = (await until(async () => (await app.rows()).find(r => /^pid=\d+$/.test(r)), 'the shell')).slice(4);
+    // Prints while no window or the other one is looking
+    await app.run('for i in $(seq 1 60); do echo line-$i; sleep 0.1; done; echo end > away.txt');
+    await tabMenu(app, 'away', 'Open in its own window');
+    await app.until(() => app.js(`return !!document.querySelector('.tab.out')`), 'the tab to leave', 20000);
+    // The main window goes on: its start screen, buttons and session list can be used
+    assert.equal(await app.has('This tab is in its own window.'), false);
+    await app.click('Settings');
+    await app.until(() => app.js(`return !!document.querySelector('dialog[open]')`), 'the settings');
+    await app.press('Escape');
+    await app.at(...(await app.middle(`return document.querySelector('.tab.out span')`)));
+    await app.sees('This tab is in its own window.');
+    // The note covers the place of the tab, and nothing else
+    assert.deepEqual(
+      await app.js(
+        `const at = q => { const r = document.querySelector(q).getBoundingClientRect(); return !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest(q) }; return ['.top .main', '.tree', '.tab.out', '.away'].map(at)`
+      ),
+      [true, true, true, true]
+    );
+    // The note hides the old text completely
+    assert.match(await app.js(`return getComputedStyle(document.querySelector('.away')).backgroundColor`), /^rgb\(/);
+    await until(() => remote('cat ~/away.txt').includes('end'), 'the command to go on', 20000);
+    await sleep(1000);
+    await app.click('Bring back to this window');
+    await until(async () => !(await app.has('This tab is in its own window.')), 'the tab to come back');
+    await app.shows('line-60');
+    // Nothing is missing, twice or in another order
+    const lines = await until(async () => {
+      const l = (await app.rows()).filter(r => /^line-\d+$/.test(r));
+      return l.length > 10 && l;
+    }, 'the lines');
+    const first = Number(lines[0].slice(5));
+    assert.deepEqual(
+      lines,
+      Array.from({ length: 61 - first }, (_, i) => `line-${first + i}`)
+    );
+    await app.run('clear; echo again=$$');
+    await app.shows(`again=${pid}`);
+    // Closing the tab here closes its window too
+    await tabMenu(app, 'away', 'Open in its own window');
+    await app.until(() => app.js(`return !!document.querySelector('.tab.out')`), 'the tab to leave', 20000);
+    await closeAll(app);
+    await until(() => sh(`ps -p ${pid} -o pid= || true`).trim() === '', 'the shell to end');
+  });
   feature(A, 'SSH: typing, Vietnamese, colors and the size of the window', async ({ app }) => {
     await session(
       app,

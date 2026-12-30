@@ -1,11 +1,24 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { Channel, invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import Icon from './Icon.svelte';
-  import { address, app, asks, byId, chain, save, saveSettings, settings, toast, ui, withUser } from './state.svelte';
+  import {
+    address,
+    alone,
+    app,
+    asks,
+    byId,
+    chain,
+    save,
+    saveSettings,
+    settings,
+    toast,
+    ui,
+    withUser
+  } from './state.svelte';
   import { t } from './i18n.svelte';
   import { scancodes } from './keys';
   import type { Tab } from './types';
@@ -48,16 +61,36 @@
       at += aw * ah * 4;
     }
   }
+  function output() {
+    return new Channel<ArrayBuffer>(b => {
+      // An empty message is the last one: from now on another window gets the picture
+      if (!b.byteLength) return void window.dispatchEvent(new Event('handed'));
+      draw(b);
+      requestAnimationFrame(() => invoke('rdp_ack', { tab: tab.id }));
+    });
+  }
+  /** Takes over a connected session from another window. */
+  async function attach() {
+    await invoke('move_output', { tab: tab.id, out: output() });
+    asked = '';
+    fitLater();
+    grab();
+  }
+  // svelte-ignore state_referenced_locally
+  let was = !!tab.away;
+  $effect(() => {
+    const away = !!tab.away;
+    if (away === was) return;
+    was = away;
+    if (!away) untrack(() => (tab.state === 'connecting' ? connect() : attach()));
+  });
   async function connect() {
     tab.state = 'connecting';
     why = '';
     questioned = false;
     const node = await withUser(tab.node, tab.id, 'Administrator');
     if (!node) return stop(t('Cancelled.'));
-    const out = new Channel<ArrayBuffer>(b => {
-      draw(b);
-      requestAnimationFrame(() => invoke('rdp_ack', { tab: tab.id }));
-    });
+    const out = output();
     const a = area();
     asked = shape(a);
     try {
@@ -244,10 +277,12 @@
     }, 100);
     const off = [
       listen<{ tab: string; reason: string }>('closed', e => {
-        if (e.payload.tab === tab.id) stop(e.payload.reason);
+        if (e.payload.tab !== tab.id) return;
+        if (tab.away) why = e.payload.reason;
+        else stop(e.payload.reason);
       }),
       listen<{ tab: string; event: string }>('screen', e => {
-        if (e.payload.tab !== tab.id) return;
+        if (e.payload.tab !== tab.id || tab.away) return;
         if (e.payload.event === 'ready') return;
         if (e.payload.event === 'full') return void toggle();
         if (e.payload.event !== 'connected') {
@@ -289,8 +324,10 @@
   $effect(() => {
     const n = tab.restart;
     if (mounted && visible && started !== n) {
+      const take = alone && started < 0;
       started = n;
-      connect();
+      if (take) attach();
+      else connect();
     }
   });
   $effect(() => {

@@ -1,7 +1,8 @@
 {
   "identifier": "default",
   "windows": [
-    "main"
+    "main",
+    "tab-*"
   ],
   "permissions": [
     "core:default",

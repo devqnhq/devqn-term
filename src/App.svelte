@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
-  import { listen } from '@tauri-apps/api/event';
+  import { emit, listen } from '@tauri-apps/api/event';
   import { getVersion } from '@tauri-apps/api/app';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import AskDialog from './AskDialog.svelte';
@@ -464,7 +464,47 @@
     ];
   }
 
+  // ---- A tab in a window of its own, see Alone.svelte ----
+  const canLeave = (x: Tab) => x.state === 'on' && !x.away && !['Sftp', 'Ftp', 'Vnc'].includes(x.node.Kind);
+  async function detach(x: Tab) {
+    x.files = false;
+    const { id } = x;
+    await invoke('open_window', { tab: id, title: x.title ?? x.node.Name }).catch(e => toast(String(e), true));
+  }
+  const recall = (x: Tab) => emit('away-recall', x.id);
+  function away() {
+    const find = (id: string) => app.tabs.find(x => x.id === id);
+    listen<string>('away-ready', ({ payload: id }) => {
+      const x = find(id);
+      if (!x) return;
+      const tab = $state.snapshot(x);
+      x.away = true;
+      // This window goes on with another tab, or with the start screen
+      const pane = app.panes.indexOf(id);
+      if (pane >= 0) app.panes[pane] = app.tabs.find(y => !y.away && !app.panes.includes(y.id))?.id ?? '';
+      if (app.active === id) app.active = app.panes[Math.max(0, pane)];
+      emit('away-take', { tab, sessions: $state.snapshot(app.sessions), settings: $state.snapshot(settings) });
+    });
+    type State = { id: string; state: Tab['state']; waiting: boolean };
+    listen<State>('away-state', ({ payload: p }) => {
+      const x = find(p.id);
+      if (x?.away) Object.assign(x, { state: p.state, waiting: p.waiting });
+    });
+    listen<State>('away-home', ({ payload: p }) => {
+      const x = find(p.id);
+      if (!x?.away) return;
+      Object.assign(x, { state: p.state, waiting: p.waiting, away: false });
+      show(p.id);
+    });
+    // The window is gone. Usually its tab is back by now
+    listen<string>('away-gone', ({ payload: id }) => {
+      const x = find(id);
+      if (x?.away) x.away = false;
+    });
+  }
+
   onMount(() => {
+    away();
     getVersion().then(v => getCurrentWindow().setTitle(`DevQN Term ${v}`));
     dark.addEventListener('change', e => (systemDark = e.matches));
     (async () => {
@@ -508,6 +548,8 @@
       text: string;
       save: boolean;
     }>('ask', async ({ payload: a }) => {
+      // The window of that tab asks
+      if (app.tabs.some(x => x.away && x.id === a.tab)) return;
       const reply = await ui.push({ title: a.title, text: a.text, kind: a.kind, save: a.save, tab: a.tab });
       invoke('answer', { id: a.id, reply });
     });
@@ -741,7 +783,7 @@
           <div class="tabs" role="tablist" bind:this={bar} {@attach watchBar} onscroll={measure}>
             {#each app.tabs as x, i (x.id)}
               <div
-                class={['tab', { on: x.id === app.active, seen: visible(x.id) }]}
+                class={['tab', { on: x.id === app.active, seen: visible(x.id), out: x.away }]}
                 role="tab"
                 tabindex="0"
                 aria-selected={x.id === app.active}
@@ -813,15 +855,26 @@
             style:--mark={markOf(x)}
             onpointerdowncapture={() => (app.active = x.id)}
           >
-            {#if x.node.Kind === 'Rdp'}<Screen tab={app.tabs[i]} active={x.id === app.active} visible={pane >= 0} />
+            {#if x.node.Kind === 'Rdp'}<Screen
+                tab={app.tabs[i]}
+                active={x.id === app.active && !x.away}
+                visible={pane >= 0 && !x.away}
+              />
             {:else if x.node.Kind === 'Vnc'}<Vnc tab={app.tabs[i]} active={x.id === app.active} visible={pane >= 0} />
             {:else}<Terminal
                 tab={app.tabs[i]}
-                active={x.id === app.active}
-                visible={pane >= 0}
+                active={x.id === app.active && !x.away}
+                visible={pane >= 0 && !x.away}
                 single={app.panes.length === 1}
               />{/if}
           </div>
+          {#if x.away && pane >= 0}<div class="away" style:grid-area={'abcd'[pane]}>
+              <p>{t('This tab is in its own window.')}</p>
+              <div>
+                <button class="main" onclick={() => detach(x)}>{t('Go to that window')}</button>
+                <button onclick={() => recall(x)}>{t('Bring back to this window')}</button>
+              </div>
+            </div>{/if}
         {/each}
         {#each app.panes as p, i}{#if !p}<div class="blank" style:grid-area={'abcd'[i]}>
               <Home
@@ -854,9 +907,12 @@
       <button onclick={() => closeTabs([...app.tabs])}>{t('Close all tabs')}</button>
     {:else if menu.kind === 'tab' && menu.tab}
       {const x = $derived(menu.tab)}
-      <button onclick={() => reconnect(x)}>
-        {t('Reconnect')}
-      </button><button onclick={() => openTab(x.node, x.stored)}>{t('Duplicate')}</button>
+      {#if x.away}<button onclick={() => recall(x)}>{t('Bring back to this window')}</button>
+      {:else}<button onclick={() => reconnect(x)}>
+          {t('Reconnect')}
+        </button>{/if}{#if canLeave(x)}<button onclick={() => detach(x)}>
+          {t('Open in its own window')}
+        </button>{/if}<button onclick={() => openTab(x.node, x.stored)}>{t('Duplicate')}</button>
       <button onclick={() => renameTab(x)}>{t('Rename')}</button>
       <div class="dots">
         {#each ['', ...Object.keys(colors)] as c}<button
@@ -865,7 +921,7 @@
             onclick={() => (x.color = c)}
           ></button>{/each}
       </div>
-      {#if x.node.Kind === 'Ssh'}<button
+      {#if x.node.Kind === 'Ssh' && !x.away}<button
           onclick={() => {
             x.files = !x.files;
             show(x.id);
@@ -997,6 +1053,14 @@
     height: 17px;
     padding: 0;
     border-radius: 50%;
+  }
+  .away {
+    z-index: 2;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 14px;
+    background: var(--term);
   }
   .toasts {
     position: fixed;
@@ -1176,6 +1240,10 @@
   }
   .on {
     background: var(--term);
+  }
+  .out span {
+    font-style: italic;
+    opacity: 0.6;
   }
   .tab:focus-visible {
     outline-offset: -2px;

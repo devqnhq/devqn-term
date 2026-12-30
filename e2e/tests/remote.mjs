@@ -1,5 +1,5 @@
 import { App, clipboard } from '../app.mjs';
-import { assert, closeAll, online, session, sh, sleep, until } from './common.mjs';
+import { assert, closeAll, online, session, sh, sleep, tabMenu, until } from './common.mjs';
 
 export default (feature, ctx) => {
   const A = 'Remote desktop';
@@ -70,6 +70,19 @@ export default (feature, ctx) => {
     await until(async () => (await width()) !== before && (await width()) > 100, 'the new size', 20000);
     await until(async () => (await colors(app)) > 2, 'a picture after that', 15000);
     await app.drag([422, 400], [268, 400]);
+    // To its own window and back: the same session, and the whole picture again
+    const xorg = sh('pgrep -u tester -x Xorg').trim();
+    await tabMenu(app, 'rdp', 'Open in its own window');
+    await app.until(() => app.js(`return !!document.querySelector('.tab.out')`), 'the tab to leave', 20000);
+    await app.at(...(await app.middle(`return document.querySelector('.tab.out span')`)));
+    await app.sees('This tab is in its own window.');
+    await sleep(3000);
+    await app.js(`const c = (() => { ${canvas} })(); c.getContext('2d').clearRect(0, 0, c.width, c.height)`);
+    await app.click('Bring back to this window');
+    await until(async () => !(await app.has('This tab is in its own window.')), 'the tab to come back');
+    await until(async () => (await colors(app)) > 2, 'the picture after coming back', 15000);
+    assert.equal(sh('pgrep -u tester -x Xorg').trim(), xorg);
+    await online(app, 'rdp');
     await closeAll(app);
   });
 };

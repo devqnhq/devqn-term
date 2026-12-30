@@ -75,6 +75,7 @@ struct Ssh {
     back: Arc<Backward>,
 }
 
+type Output = Arc<Mutex<Channel<InvokeResponseBody>>>;
 struct Core {
     dir: PathBuf,
     relays: Mutex<HashMap<String, mpsc::UnboundedSender<Vec<u8>>>>,
@@ -82,6 +83,8 @@ struct Core {
     trust: Arc<TrustStore>,
     terminals: Mutex<HashMap<String, Terminal>>,
     screens: Mutex<HashMap<String, rdp::Session>>,
+    /// Where the output of a tab goes, so that a tab can move to another window while it stays connected.
+    outputs: Mutex<HashMap<String, Output>>,
     /// RDP passwords of open tabs, so that connecting again does not ask.
     typed: Mutex<HashMap<String, String>>,
     /// Cancels tabs that are still connecting.
@@ -319,10 +322,47 @@ fn begin(c: &Core, tab: &str) -> CancellationToken {
     t
 }
 
-fn sink(out: Channel<InvokeResponseBody>) -> Arc<dyn Fn(Vec<u8>) + Send + Sync> {
+fn sink(c: &Core, tab: &str, out: Channel<InvokeResponseBody>) -> Arc<dyn Fn(Vec<u8>) + Send + Sync> {
+    let out = Arc::new(Mutex::new(out));
+    c.outputs.lock().unwrap().insert(tab.into(), out.clone());
     Arc::new(move |d| {
-        let _ = out.send(InvokeResponseBody::Raw(d));
+        let _ = out.lock().unwrap().send(InvokeResponseBody::Raw(d));
     })
+}
+/// Opens a window for one tab. Its page asks the main window for the tab.
+#[tauri::command]
+async fn open_window(app: AppHandle, tab: String, title: String) -> R<()> {
+    if !tab.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+        return Err("tab".into());
+    }
+    if let Some(w) = app.get_webview_window(&format!("tab-{tab}")) {
+        let _ = w.unminimize();
+        return w.set_focus().map_err(text);
+    }
+    let page = tauri::WebviewUrl::App(format!("index.html?tab={tab}").into());
+    tauri::WebviewWindowBuilder::new(&app, format!("tab-{tab}"), page)
+        .title(title)
+        .inner_size(1000.0, 680.0)
+        .min_inner_size(480.0, 320.0)
+        .background_color(tauri::window::Color(0x12, 0x18, 0x1b, 0xff))
+        .build()
+        .map(|_| ())
+        .map_err(text)
+}
+/// Sends the output of a connected tab to another window from now on. False if the tab is not connected.
+#[tauri::command]
+fn move_output(c: State<Core>, tab: String, out: Channel<InvokeResponseBody>) -> bool {
+    let Some(o) = c.outputs.lock().unwrap().get(&tab).cloned() else { return false };
+    {
+        let mut o = o.lock().unwrap();
+        // Empty, so the window before knows that it got everything
+        let _ = o.send(InvokeResponseBody::Raw(vec![]));
+        *o = out;
+    }
+    if let Some(s) = c.screens.lock().unwrap().get(&tab) {
+        s.redraw()
+    }
+    true
 }
 
 /// Writes everything the terminal receives to a file.
@@ -362,7 +402,7 @@ async fn open_terminal(
 ) -> R<()> {
     let stop = begin(&c, &tab);
     let (tx, rx) = mpsc::unbounded_channel();
-    let mut sinked = sink(out);
+    let mut sinked = sink(&c, &tab, out);
     if node.opt.log {
         sinked = with_log(&c.dir, &node.name, sinked).map_err(text)?
     }
@@ -771,11 +811,15 @@ fn close_tab(app: AppHandle, a: State<Asks>, c: State<Core>, tab: String, keep: 
         tunnels_changed(&app);
     }
     if !keep {
+        if let Some(w) = app.get_webview_window(&format!("tab-{tab}")) {
+            let _ = w.destroy();
+        }
         watch_stop(app.state(), tab.clone());
         c.queue.drop_tab(&tab);
     }
     c.relays.lock().unwrap().remove(&tab);
     c.typed.lock().unwrap().remove(&tab);
+    c.outputs.lock().unwrap().remove(&tab);
     if let Some(s) = c.screens.lock().unwrap().remove(&tab) {
         s.close()
     }
@@ -998,7 +1042,8 @@ async fn open_rdp(
         mute: node.opt.mute,
     };
     let (trust, attach) = (c.trust.clone(), clipboard(&app, &tab));
-    let s = tokio::task::spawn_blocking(move || rdp::start(o, trust, ask_fn, sink(out), events, attach))
+    let frames = sink(&c, &tab, out);
+    let s = tokio::task::spawn_blocking(move || rdp::start(o, trust, ask_fn, frames, events, attach))
         .await
         .map_err(text)?
         .map_err(text)?;
@@ -1725,6 +1770,7 @@ pub fn run() {
         trust: Arc::new(TrustStore::new(&dir)),
         terminals: Default::default(),
         screens: Default::default(),
+        outputs: Default::default(),
         typed: Default::default(),
         opening: Default::default(),
         jobs: Default::default(),
@@ -1734,7 +1780,15 @@ pub fn run() {
         relays: Default::default(),
         dir,
     };
-    let builder = tauri::Builder::default();
+    let builder = tauri::Builder::default().on_window_event(|w, e| {
+        if let tauri::WindowEvent::Destroyed = e {
+            match w.label().strip_prefix("tab-") {
+                Some(tab) => drop(w.app_handle().emit("away-gone", tab)),
+                // Windows of single tabs cannot live without the main one
+                None => w.app_handle().exit(0),
+            }
+        }
+    });
     // Two windows would overwrite each other's session list. Starting the app again shows the one that runs
     #[cfg(any(windows, target_os = "macos"))]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -1822,6 +1876,8 @@ pub fn run() {
             rdp_log,
             rdp_drop,
             rdp_ack,
+            move_output,
+            open_window,
             fs_list,
             fs_find,
             fs_compare,

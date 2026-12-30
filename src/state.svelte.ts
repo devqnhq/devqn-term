@@ -61,8 +61,13 @@ export const app = $state({
 });
 export const settings = $state<Settings>({ ...defaults });
 
+/** The id of the tab this window was opened for. Empty in the main window. */
+export const alone = new URLSearchParams(location.search).get('tab') ?? '';
+
 let settingsTimer = 0;
 export function saveSettings() {
+  // Only the main window writes files, or two windows would overwrite each other
+  if (alone) return;
   clearTimeout(settingsTimer);
   settingsTimer = window.setTimeout(() => invoke('save_settings', { settings: $state.snapshot(settings) }), 300);
 }
@@ -164,6 +169,7 @@ export const address = (n: Node) =>
 
 let saving: Promise<unknown> = Promise.resolve();
 export function save() {
+  if (alone) return saving;
   const sessions = $state.snapshot(app.sessions);
   saving = saving
     .then(() => invoke('save_sessions', { sessions }))
@@ -285,6 +291,7 @@ export async function closeTab(tab: Tab, ask = true) {
 }
 /** Connects a tab again. Unfinished transfers continue. */
 export async function reconnect(tab: Tab) {
+  if (tab.away) return show(tab.id);
   await invoke('close_tab', { tab: tab.id, keep: true });
   tab.restart++;
   show(tab.id);

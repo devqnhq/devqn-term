@@ -11,3 +11,7 @@ Read this before changing SSH, a local shell or a serial port. Code: `ssh.rs`, `
 - The clipboard works like in Windows Terminal: the right button copies a selection and pastes without one, and Ctrl+C
   copies if something is selected.
 - The bar with processor and memory runs `ssh::STATS`, a plain shell command. Nothing is installed on the server.
+- **A tab in a window of its own** (`Alone.svelte`, also for RDP): the tab stays in the main window, marked `away`. Only
+  the main window saves settings and sessions. `move_output` switches the output, and sends the window before an empty
+  message, so it knows that it got everything and hands over its text. The new window must never call
+  `close_leftovers`, which ends every session.

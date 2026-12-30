@@ -1,12 +1,13 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { Channel, invoke } from '@tauri-apps/api/core';
-  import { listen } from '@tauri-apps/api/event';
+  import { emit, listen } from '@tauri-apps/api/event';
   import { readText, writeText } from '@tauri-apps/plugin-clipboard-manager';
   import { openUrl } from '@tauri-apps/plugin-opener';
   import { Terminal } from '@xterm/xterm';
   import { FitAddon } from '@xterm/addon-fit';
   import { SearchAddon } from '@xterm/addon-search';
+  import { SerializeAddon } from '@xterm/addon-serialize';
   import { WebLinksAddon } from '@xterm/addon-web-links';
   import { WebglAddon } from '@xterm/addon-webgl';
   import { save as saveFile } from '@tauri-apps/plugin-dialog';
@@ -14,7 +15,7 @@
   import Files from './Files.svelte';
   import Icon from './Icon.svelte';
   import Monitor from './Monitor.svelte';
-  import { address, app, chain, drag, saveSettings, settings, toast, type, ui, withUser } from './state.svelte';
+  import { address, alone, app, chain, drag, saveSettings, settings, toast, type, ui, withUser } from './state.svelte';
   import { t } from './i18n.svelte';
   import { highlighter } from './highlight';
   import { themes } from './themes';
@@ -35,9 +36,11 @@
 
   const term = new Terminal({ cursorBlink: true, allowProposedApi: true, macOptionIsMeta: true });
   const fit = new FitAddon(),
-    search = new SearchAddon();
+    search = new SearchAddon(),
+    serial = new SerializeAddon();
   term.loadAddon(fit);
   term.loadAddon(search);
+  term.loadAddon(serial);
   term.loadAddon(
     new WebLinksAddon((e, url) => {
       if (e.ctrlKey || e.metaKey) openUrl(url);
@@ -57,9 +60,66 @@
     refit();
   });
 
+  // ---- Moving to another window: the session stays connected, only its output goes somewhere else ----
+  /** Output that came before the text of the other window. Null if nothing is awaited. */
+  let held: Uint8Array[] | null = null;
+  const write = (b: Uint8Array) => term.write(b, () => invoke('term_ack', { tab: tab.id, n: b.length }));
+  function output() {
+    return new Channel<ArrayBuffer>(b => {
+      const bytes = new Uint8Array(b);
+      // An empty message is the last one: from now on another window gets the output
+      if (!bytes.length) term.write('', handOver);
+      else if (held) held.push(bytes);
+      else write(bytes);
+    });
+  }
+  async function handOver() {
+    await emit('away-text', { id: tab.id, text: serial.serialize(), cols: term.cols, rows: term.rows });
+    window.dispatchEvent(new Event('handed'));
+  }
+  function release() {
+    const list = held ?? [];
+    held = null;
+    list.forEach(write);
+    refit();
+    invoke('term_resize', { tab: tab.id, cols: term.cols, rows: term.rows });
+    if (canFocus()) term.focus();
+  }
+  async function attach() {
+    held = [];
+    let late = 0;
+    const off = await listen<{ id: string; text: string; cols: number; rows: number }>(
+      'away-text',
+      ({ payload: p }) => {
+        if (p.id !== tab.id) return;
+        clearTimeout(late);
+        off();
+        term.reset();
+        // Same size first, so that long lines break where they did
+        term.resize(p.cols, p.rows);
+        term.write(p.text, release);
+      }
+    );
+    // The other window may have crashed
+    late = window.setTimeout(() => {
+      off();
+      release();
+    }, 2000);
+    await invoke('move_output', { tab: tab.id, out: output() });
+  }
+  // svelte-ignore state_referenced_locally
+  let was = !!tab.away;
+  $effect(() => {
+    const away = !!tab.away;
+    if (away === was) return;
+    was = away;
+    if (!away) untrack(() => (tab.state === 'connecting' || tab.waiting ? connect() : attach()));
+  });
+
   let retry = 0;
   async function connect() {
     clearTimeout(retry);
+    tab.waiting = false;
     tab.state = 'connecting';
     why = '';
     const node =
@@ -68,10 +128,7 @@
         : ($state.snapshot(tab.node) as Tab['node']);
     if (!node) return stop(t('Cancelled.'), false);
     if (kind !== 'Shell') term.write(`\x1b[90m${t('Connecting to {0}...', address(node))}\x1b[0m\r\n`);
-    const out = new Channel<ArrayBuffer>(b => {
-      const bytes = new Uint8Array(b);
-      term.write(bytes, () => invoke('term_ack', { tab: tab.id, n: bytes.length }));
-    });
+    const out = output();
     try {
       await invoke('open_terminal', {
         tab: tab.id,
@@ -95,6 +152,7 @@
     why = reason;
     term.write(`\r\n\x1b[33m${reason.replace(/\n/g, '\r\n')}\x1b[0m\r\n`);
     retrying = lost && tab.node.Opt.auto;
+    tab.waiting = retrying;
     if (retrying) {
       term.write(`\x1b[90m${t('Reconnecting in 5 seconds...')}\x1b[0m\r\n`);
       retry = window.setTimeout(connect, 5000);
@@ -186,7 +244,9 @@
       if (data === 'r' || data === 'R') connect();
     } else if (tab.state === 'on') type(tab, data);
   });
-  term.onResize(s => invoke('term_resize', { tab: tab.id, cols: s.cols, rows: s.rows }));
+  term.onResize(s => {
+    if (!tab.away && !held) invoke('term_resize', { tab: tab.id, cols: s.cols, rows: s.rows });
+  });
 
   onMount(() => {
     term.open(host);
@@ -194,7 +254,7 @@
     const observer = new ResizeObserver(refit);
     observer.observe(host);
     const off = listen<{ tab: string; reason: string; lost: boolean }>('closed', e => {
-      if (e.payload.tab === tab.id) stop(e.payload.reason, e.payload.lost);
+      if (e.payload.tab === tab.id && !tab.away) stop(e.payload.reason, e.payload.lost);
     });
     off.then(() => (mounted = true));
     return () => {
@@ -209,8 +269,10 @@
   $effect(() => {
     const n = tab.restart;
     if (mounted && visible && started !== n) {
+      const take = alone && started < 0;
       started = n;
-      connect();
+      if (take) attach();
+      else connect();
     }
   });
   $effect(() => {
@@ -355,13 +417,13 @@
       >
         {settings.highlight ? t('Stop coloring errors and addresses') : t('Color errors and addresses')}
       </button>
-      <button
-        onclick={() => (app.recording = app.recording === null ? '' : app.recording)}
-        disabled={app.recording !== null}
-      >
-        {t('Record what I type')}
-      </button>
-      {#if kind === 'Ssh'}<button onclick={() => (tab.files = true)}>{t('File manager')}</button>{/if}
+      {#if !alone}<button
+          onclick={() => (app.recording = app.recording === null ? '' : app.recording)}
+          disabled={app.recording !== null}
+        >
+          {t('Record what I type')}
+        </button>{/if}
+      {#if kind === 'Ssh' && !alone}<button onclick={() => (tab.files = true)}>{t('File manager')}</button>{/if}
     </div>
   {/if}
   {#if kind === 'Ssh' && !tab.node.Opt.noMonitor && tab.state === 'on'}<Monitor {tab} {visible} />{/if}

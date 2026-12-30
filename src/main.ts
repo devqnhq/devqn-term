@@ -1,6 +1,8 @@
 import { mount } from 'svelte';
 import './app.css';
+import Alone from './Alone.svelte';
 import App from './App.svelte';
+import { alone } from './state.svelte';
 import { tips } from './tips';
 
 // The app is a web page inside a window. Keys that mean something to a browser, above all reloading the page, would
@@ -20,4 +22,4 @@ window.addEventListener(
   true
 );
 tips();
-mount(App, { target: document.getElementById('app')! });
+mount(alone ? Alone : App, { target: document.getElementById('app')! });

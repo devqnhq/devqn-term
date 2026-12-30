@@ -22,6 +22,11 @@ impl Picture {
     pub fn changed(&self) -> usize {
         self.count
     }
+    /// Counts everything as changed, for a window that has not seen the picture yet.
+    pub fn all(&mut self) {
+        self.changed.fill(true);
+        self.count = self.changed.len();
+    }
     /// Paints 0x00RRGGBB pixels at x, y. True if the picture has a new size.
     /// Servers often send areas again that look the same; those do not count as changes.
     pub fn paint(&mut self, src: &[u32], x: usize, y: usize, w: usize, size: (usize, usize)) -> bool {
@@ -136,6 +141,9 @@ mod tests {
         p.paint(&[1, 1], 63, 0, 2, (200, 130));
         p.paint(&[1], 199, 129, 1, (200, 130));
         assert_eq!(areas(&p.take()), [[0, 0, 128, 64], [192, 128, 8, 2]]);
+        // Another window gets everything
+        p.all();
+        assert_eq!(areas(&p.take()), [[0, 0, 200, 130]]);
         // Outside of the picture: ignored
         p.paint(&[7; 4], 198, 0, 4, (200, 130));
         assert_eq!(p.changed(), 0);

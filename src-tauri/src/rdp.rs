@@ -144,6 +144,7 @@ pub struct Session {
     tx: RdpInputSender,
     keys: Arc<Mutex<Database>>,
     credit: Arc<Semaphore>,
+    redraw: Arc<tokio::sync::Notify>,
 }
 
 impl Session {
@@ -200,6 +201,14 @@ impl Session {
         if self.credit.available_permits() < FRAMES {
             self.credit.add_permits(1)
         }
+    }
+    /// Shows the whole picture again, for a window that has not seen it yet.
+    pub fn redraw(&self) {
+        // The window before may be gone without having drawn its last frames
+        for _ in 0..FRAMES {
+            self.ack()
+        }
+        self.redraw.notify_one()
     }
     pub fn close(&self) {
         self.credit.close();
@@ -308,8 +317,9 @@ pub fn start(
         tx: client.input_sender(),
         keys: Arc::new(Mutex::new(Database::new())),
         credit: Arc::new(Semaphore::new(FRAMES)),
+        redraw: Default::default(),
     };
-    let (credit, host) = (s.credit.clone(), o.host.clone());
+    let (credit, redraw, host) = (s.credit.clone(), s.redraw.clone(), o.host.clone());
 
     std::thread::Builder::new().name("rdp".into()).spawn({
         let events = events.clone();
@@ -339,6 +349,11 @@ pub fn start(
                     tokio::select! {
                         // Finish what already arrived before showing it. While the interface is busy, changes add up
                         biased;
+                        _ = redraw.notified() => {
+                            picture.all();
+                            (first, last) = (Instant::now(), Instant::now());
+                            continue;
+                        }
                         got = rx.recv() => e = got,
                         got = async {
                             tokio::time::sleep_until((last + wait.0).min(first + wait.1).into()).await;
