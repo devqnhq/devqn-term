@@ -1,5 +1,5 @@
-// Selecting with a square drawn by the mouse, as on the desktop. On the picture and the name of a row, dragging moves
-// the row instead, so both can start anywhere in a full list.
+// Selecting with a square drawn by the mouse, as in Explorer. On the picture and the name of a row, and anywhere in a
+// row that is selected already, dragging moves the rows instead.
 interface Options {
   /** What moves a row when it is dragged. A square cannot start there. */
   grip: string;
@@ -8,6 +8,9 @@ interface Options {
   /** The square covers this height, measured from the start of the content. */
   over: (top: number, bottom: number) => void;
 }
+/** Whether dragging from here moves rows. With a key held, the rest of a selected row still starts a square. */
+export const grips = (e: PointerEvent, grip: string) =>
+  !!(e.target as Element).closest(e.ctrlKey || e.metaKey || e.shiftKey ? grip : `${grip}, [aria-selected="true"]`);
 export const band =
   ({ grip, begin, over }: Options) =>
   (el: HTMLElement) => {
@@ -73,7 +76,7 @@ export const band =
       end();
       skip = false;
       const r = el.getBoundingClientRect();
-      if (e.button || e.pointerType === 'touch' || (e.target as Element).closest(`button, ${grip}`)) return;
+      if (e.button || e.pointerType === 'touch' || (e.target as Element).closest('button') || grips(e, grip)) return;
       // The scroll bars
       if (e.clientX >= r.left + el.clientWidth || e.clientY >= r.top + el.clientHeight) return;
       from = { x: e.clientX, y: e.clientY - r.top + el.scrollTop, id: e.pointerId };

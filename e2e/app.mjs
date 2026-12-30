@@ -304,7 +304,7 @@ export class App {
       name
     );
   }
-  /** The name of a file, which moves it when dragged. Elsewhere in the row a drag selects. */
+  /** The name of a file, which moves it when dragged, also when it is not selected. */
   grip(side, name) {
     return this.middle(
       `return [...pane(arguments[0]).querySelectorAll('.f .name b')].find(b => b.textContent === arguments[1])`,

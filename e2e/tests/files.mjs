@@ -237,6 +237,13 @@ export const steps = (feature, ctx, A, connect, D) => {
     assert.deepEqual(await on(), ['dir', 'f10.txt'], 'the click at the end changes nothing');
     assert(await app.js(`return !document.querySelector('.band')`), 'the square is gone');
     assert(existsSync(`${L}/square/f10.txt`), 'nothing moved into the folder');
+    // What is selected moves from anywhere in its rows, as in Explorer
+    await app.mouse(App.to(...c), App.down(), App.to(c[0] - 20, c[1] + 5), App.to(c[0] - 40, c[1] + 5));
+    const held = await app.js(
+      `return [document.querySelector('.ghost')?.innerText.trim(), !!document.querySelector('.band')]`
+    );
+    await app.mouse(App.up());
+    assert.deepEqual(held, ['2 items', false], 'both files are dragged');
     await app.pick(0, 'f11.txt');
     assert.deepEqual(await on(), ['f11.txt'], 'the next click selects again');
     // Past the end of the panel the list goes on by itself

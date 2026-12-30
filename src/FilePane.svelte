@@ -5,7 +5,7 @@
   import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { open as openFile } from '@tauri-apps/plugin-dialog';
   import { writeText } from '@tauri-apps/plugin-clipboard-manager';
-  import { band } from './band';
+  import { band, grips } from './band';
   import ChmodDialog from './ChmodDialog.svelte';
   import Editor from './Editor.svelte';
   import FindDialog from './FindDialog.svelte';
@@ -500,7 +500,7 @@
           title="{x.name}{x.dir ? '' : '\n' + size(x.size)}{x.modified ? '\n' + when(x.modified) : ''}"
           data-dir={x.dir ? x.path : undefined}
           onpointerdown={e => {
-            if (e.button === 0 && !e.shiftKey && !e.ctrlKey && (e.target as Element).closest(GRIP))
+            if (e.button === 0 && !e.shiftKey && !e.ctrlKey && grips(e, GRIP))
               from = { x: e.clientX, y: e.clientY, entry: x };
           }}
           onclick={e => pick(e, x)}

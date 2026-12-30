@@ -135,8 +135,15 @@ export default (feature, ctx) => {
     await app.shot(`${ctx.out}/square-sessions.png`);
     await app.mouse(App.to(b[0] - 60, a[1] + 8), App.up());
     assert.deepEqual(await on(), all.slice(0, 1), 'the click at the end changes nothing');
-    // From the empty space below, upwards
     const t = await app.box(`return document.querySelector('.tree')`);
+    // What is selected moves from anywhere in its row. Outside of the list it is let go
+    await app.mouse(App.to(...a), App.down(), App.to(a[0] - 20, a[1] + 5), App.to(t[0] + t[2] + 150, a[1] + 100));
+    const held = await app.js(
+      `return [document.querySelector('.ghost')?.innerText.trim(), !!document.querySelector('.band')]`
+    );
+    await app.mouse(App.up());
+    assert.deepEqual(held, [all[0], false], 'the session is dragged');
+    // From the empty space below, upwards
     const low = [t[0] + 80, t[1] + t[3] - 60];
     const last = await spot(all.at(-1));
     await app.mouse(App.to(...low), App.down(), App.to(low[0], low[1] - 20), App.to(low[0] + 30, last[1]), App.up());

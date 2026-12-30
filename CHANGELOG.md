@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- File panels and the session list: what is selected can be dragged from anywhere in its rows, as in Explorer. Before,
+  only the picture and the name worked, and elsewhere the drag started a new selection
+
 ## 1.11.0
 
 - Windows: files and folders can be dragged out of the window, to Explorer, the desktop or another program. Those of a

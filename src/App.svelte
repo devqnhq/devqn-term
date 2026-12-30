@@ -20,7 +20,7 @@
   import Terminal from './Terminal.svelte';
   import ToolsDialog from './ToolsDialog.svelte';
   import Tree from './Tree.svelte';
-  import { band } from './band';
+  import { band, grips } from './band';
   import TunnelDialog from './TunnelDialog.svelte';
   import Vnc from './Vnc.svelte';
   import {
@@ -200,7 +200,7 @@
   const nodeAt = (e: PointerEvent) =>
     document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-node]')?.dataset.node ?? '';
   function grab(e: PointerEvent, node: Node) {
-    if (e.button === 0 && !q && (e.target as Element).closest(GRIP)) grabbed = { node, x: e.clientX, y: e.clientY };
+    if (e.button === 0 && !q && grips(e, GRIP)) grabbed = { node, x: e.clientX, y: e.clientY };
   }
   const GRIP = '[data-node] :is(svg, .name)';
   let tree = $state<HTMLDivElement>()!,
