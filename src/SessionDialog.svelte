@@ -4,7 +4,7 @@
   import KeePassDialog from './KeePassDialog.svelte';
   import Modal from './Modal.svelte';
   import Password from './Password.svelte';
-  import { app, focused, isSession, settings, ui, walk } from './state.svelte';
+  import { app, focused, isSession, settings, ui, unlock, walk } from './state.svelte';
   import { keepassItems, type KeePassItem } from './keepass.svelte';
   import { t } from './i18n.svelte';
   import { colors, kindNames, ports, type Kind, type Node } from './types';
@@ -92,8 +92,10 @@
     if (!overSsh) n.KeyPath = '';
     if (!withPassword) n.Opt.keepass = '';
     try {
-      if (password) await invoke('set_password', { id: n.Id, password });
-      else if (forget) await invoke('delete_password', { id: n.Id });
+      if (password) {
+        if ((await invoke<{ locked: boolean }>('master_status')).locked) await unlock();
+        await invoke('set_password', { id: n.Id, password });
+      } else if (forget) await invoke('delete_password', { id: n.Id });
     } catch (x) {
       await ui.alert(
         t('The password was not saved'),

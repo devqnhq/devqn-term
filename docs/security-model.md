@@ -14,12 +14,17 @@ to the program for portable use. On macOS and Linux only the user can open it.
 | Master password | Not stored. `master.json` holds a random key encrypted with it (Argon2id, AES-256-GCM) |
 | Sessions: names, hosts, users, settings | `sessions.json`, plain text |
 | Known server keys and certificates | `trusted.json` |
-| Passwords from KeePass | Only in memory, until "Lock KeePass", "Lock now" or the end of the app. `sessions.json` has the id of the entry, `settings.json` the path of the file |
+| Passwords from KeePass | Only in memory, until "Lock KeePass", "Lock now", the lock of the Windows screen or the end of the app. `sessions.json` has the id of the entry, `settings.json` the path of the file |
 | What undo keeps | Encrypted with AES-256-GCM, key in the keychain, see [undo](modules/undo/README.md) |
 | RDP log | `logs/rdp-<date>.log`, deleted after 7 days, without addresses, user names or passwords |
 
 With a master password, the passwords are encrypted before they go into the keychain. The id of the session is part of
 the check, so an entry cannot be swapped for another one.
+
+When Windows locks the screen, `screenlock.rs` does the same as "Lock now", unless `lockWithScreen` is off. macOS and
+Linux do not have this yet. Connections stay open. A tunnel that has to connect again and needs a locked password keeps trying
+until someone unlocks, as it asks nothing by itself. What an open tab or tunnel needs to connect again stays in memory,
+also while locked: passwords typed for it, and for RDP and FTP also the saved one.
 
 ## KeePass
 

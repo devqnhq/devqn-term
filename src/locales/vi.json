@@ -730,5 +730,6 @@
   "The KeePass entry of this session has no password.": "Mục KeePass của phiên này không có mật khẩu.",
   "The KeePass entry of this session is gone, or refers to one that cannot be read.": "Mục KeePass của phiên này không còn, hoặc trỏ tới một mục không đọc được.",
   "KeePass is locked.": "KeePass đang khóa.",
-  "The old password was not deleted": "Chưa xóa được mật khẩu cũ"
+  "The old password was not deleted": "Chưa xóa được mật khẩu cũ",
+  "Lock the saved passwords and KeePass when Windows locks the screen. Open sessions stay connected": "Khóa mật khẩu đã lưu và KeePass khi khóa màn hình Windows. Phiên đang mở vẫn giữ kết nối"
 }

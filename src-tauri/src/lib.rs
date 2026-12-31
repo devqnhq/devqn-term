@@ -13,6 +13,8 @@ pub mod keyboard;
 pub mod net;
 pub mod picture;
 pub mod rdp;
+#[cfg(windows)]
+pub mod screenlock;
 pub mod serve;
 pub mod ssh;
 pub mod store;
@@ -186,6 +188,10 @@ fn master_unlock(password: String) -> R<bool> {
 }
 #[tauri::command(async)]
 fn master_lock(c: State<Core>) {
+    lock_passwords(&c)
+}
+/// Connections that are open stay open.
+fn lock_passwords(c: &Core) {
     vault::lock();
     c.keepass.lock().unwrap().lock()
 }
@@ -220,6 +226,11 @@ fn keepass_list(c: State<Core>) -> R<Option<Vec<keepass::Item>>> {
 #[tauri::command(async)]
 fn copy_password(from: String, to: String) -> R<()> {
     vault::get(&from).map_or(Ok(()), |p| vault::set(&to, &p))
+}
+/// Whether one of these sessions has a saved password that is locked.
+#[tauri::command(async)]
+fn master_needed(ids: Vec<String>) -> bool {
+    ids.iter().any(|i| vault::needs_unlock(i))
 }
 
 #[tauri::command]
@@ -275,9 +286,32 @@ async fn saved(id: &str) -> Option<String> {
     let id = id.to_string();
     tokio::task::spawn_blocking(move || vault::get(&id)).await.ok().flatten()
 }
+/// Asks for the master password if a saved password needs it. Who gives up can still type the one of the server.
+async fn open_vault(c: &Core, ask_fn: &AskFn, id: &str) -> anyhow::Result<()> {
+    let needed = || {
+        let id = id.to_string();
+        tokio::task::spawn_blocking(move || vault::needs_unlock(&id))
+    };
+    if !needed().await? {
+        return Ok(());
+    }
+    let _one = c.unlocking.lock().await;
+    let mut title = t!("Enter the master password");
+    while needed().await? {
+        let why = t!("It unlocks the saved passwords. Without it you can still connect and type them.");
+        let Some(r) = ask::ask(ask_fn, AskKind::Master, title, why, false).await else { break };
+        if let Err(e) = tokio::task::spawn_blocking(move || vault::unlock(&r.text)).await? {
+            ask::ask(ask_fn, AskKind::Alert, t!("Notice"), e, false).await;
+            break;
+        }
+        title = t!("Wrong master password, try again");
+    }
+    Ok(())
+}
 /// The password of a session: from KeePass if it has an entry there, otherwise from the keychain.
 async fn known(c: &Core, ask_fn: &AskFn, n: &Node) -> anyhow::Result<Option<String>> {
     if n.opt.keepass.is_empty() {
+        open_vault(c, ask_fn, &n.id).await?;
         return Ok(saved(&n.id).await);
     }
     match from_keepass(c, ask_fn, &n.opt.keepass).await? {
@@ -745,7 +779,14 @@ async fn tunnel_open(
                         Ok(h) => break h,
                         Err(e) => {
                             on.cancel();
-                            state(&app, "waiting", text(e))
+                            // Nobody was asked, so "Cancelled." would not say what to do
+                            let e = match text(e) {
+                                e if e.ends_with(&t!("Cancelled.")) && vault::status().locked => {
+                                    t!("The passwords are locked. Enter the master password first.")
+                                }
+                                e => e,
+                            };
+                            state(&app, "waiting", e)
                         }
                     }
                 };
@@ -1897,6 +1938,22 @@ pub fn run() {
         .setup(move |app| {
             let app = app.handle().clone();
             let _ = handle.set(app.clone());
+            #[cfg(windows)]
+            if let Some(w) = app.get_webview_window("main") {
+                let app = app.clone();
+                let done = screenlock::watch(w.hwnd()?.0 as isize, move || {
+                    let app = app.clone();
+                    // Not on the thread of the window: the KeePass file may be busy opening
+                    std::thread::spawn(move || {
+                        if load_settings(app.state())["lockWithScreen"] != false {
+                            lock_passwords(&app.state())
+                        }
+                    });
+                });
+                if let Err(e) = done {
+                    eprintln!("screen lock: {e}")
+                }
+            }
             tauri::async_runtime::spawn(async move {
                 loop {
                     tokio::time::sleep(std::time::Duration::from_millis(150)).await;
@@ -1927,6 +1984,7 @@ pub fn run() {
             keepass_lock,
             keepass_list,
             master_status,
+            master_needed,
             master_unlock,
             master_lock,
             master_set,

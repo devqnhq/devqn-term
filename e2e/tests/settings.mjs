@@ -1,11 +1,20 @@
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { App } from '../app.mjs';
-import { assert, closeAll, node, online, open, session, sh, sleep, tabs, until } from './common.mjs';
+import { assert, closeAll, node, nodeMenu, online, open, session, sh, sleep, tabs, until } from './common.mjs';
 
 export default (feature, ctx) => {
   const A = 'Settings';
   const dir = ctx.home + '/.config/DevQNTerm';
   const settings = () => JSON.parse(readFileSync(dir + '/settings.json', 'utf8'));
+  const answer = async (app, text) => {
+    await app.until(() => app.js(`return !!top().querySelector('input[type=password]')`), 'the question');
+    await app.js(
+      `const i = top().querySelector('input[type=password]'); i.value = arguments[0]; i.dispatchEvent(new Event('input', { bubbles: true }))`,
+      text
+    );
+    await app.click('Continue');
+    await sleep(900);
+  };
   feature(A, 'language, light and dark, terminal colors and font', async ({ app }) => {
     await app.click('Settings');
     await app.fill('Language', 'vi');
@@ -125,34 +134,44 @@ export default (feature, ctx) => {
     await closeAll(app);
   });
   feature(A, 'a master password encrypts the saved ones and is asked at the start', async ({ app }) => {
-    const answer = async text => {
-      await app.until(() => app.js(`return !!top().querySelector('input[type=password]')`), 'the question');
-      await app.js(
-        `const i = top().querySelector('input[type=password]'); i.value = arguments[0]; i.dispatchEvent(new Event('input', { bubbles: true }))`,
-        text
-      );
-      await app.click('Continue');
-      await sleep(900);
-    };
     await app.click('Settings');
     await app.click('Set a master password');
-    await answer('ngắn');
+    await answer(app, 'ngắn');
     await app.sees('Too short');
     await app.click('Close');
     await app.click('Set a master password');
-    await answer('chủ nhà 123');
-    await answer('chủ nhà 123');
+    await answer(app, 'chủ nhà 123');
+    await answer(app, 'chủ nhà 123');
     await app.sees('Change the master password');
     await app.click('Done');
     await ctx.stop();
     app = await ctx.start();
     await app.sees('Enter the master password');
-    await answer('sai mật khẩu');
+    await answer(app, 'sai mật khẩu');
     await app.sees('Wrong master password');
-    await answer('chủ nhà 123');
+    await answer(app, 'chủ nhà 123');
     await open(app, 'kept');
     await online(app, 'kept');
+    // Locked while the app runs, as Windows does with the screen
+    await app.invoke('master_lock');
+    assert(await online(app, 'kept').then(() => true), 'the open session stays');
     await closeAll(app);
+    await open(app, 'kept');
+    await app.sees('Enter the master password');
+    await answer(app, 'sai mật khẩu');
+    await app.sees('Wrong master password');
+    await answer(app, 'chủ nhà 123');
+    await online(app, 'kept');
+    await closeAll(app);
+    // Who does not want to unlock can still type the password of the server
+    await app.invoke('master_lock');
+    await open(app, 'kept');
+    await app.sees('Enter the master password');
+    await app.click('Cancel');
+    await app.sees('Enter the password');
+    await app.click('Cancel');
+    await closeAll(app);
+    assert.equal(await app.invoke('master_unlock', { password: 'chủ nhà 123' }), true);
     await app.click('Settings');
     await app.click('Remove it');
     await sleep(500);
@@ -163,6 +182,55 @@ export default (feature, ctx) => {
     await open(app, 'kept');
     await online(app, 'kept');
     await closeAll(app);
+  });
+  const idOf = name => JSON.parse(readFileSync(dir + '/sessions.json', 'utf8')).Sessions.find(n => n.Name === name).Id;
+  const asks = app => app.js(`return !!top()?.querySelector('input[type=password]')`);
+  feature(A, 'duplicating a session while the passwords are locked keeps its password', async ({ app }) => {
+    await app.invoke('master_set', { password: 'chủ nhà 123', ids: [idOf('kept')] });
+    await app.invoke('master_lock');
+    await nodeMenu(app, 'kept', 'Duplicate');
+    await app.sees('Enter the master password');
+    await answer(app, 'chủ nhà 123');
+    await open(app, 'kept (2)');
+    await online(app, 'kept (2)');
+    await closeAll(app);
+  });
+  feature(A, 'a new password for a session is saved after unlocking', async ({ app }) => {
+    await app.invoke('master_lock');
+    await nodeMenu(app, 'kept (2)', 'Edit');
+    await app.fill('Password', 'test123');
+    await app.click('Save');
+    await app.sees('Enter the master password');
+    await answer(app, 'chủ nhà 123');
+    assert(!(await app.has('The password was not saved')));
+    await open(app, 'kept (2)');
+    await online(app, 'kept (2)');
+    await closeAll(app);
+  });
+  feature(A, 'one command on many servers asks for the master password once', async ({ app }) => {
+    const ids = [idOf('kept'), idOf('kept (2)')];
+    const start = async () => {
+      await app.invoke('master_lock');
+      await app.click('Run a command on many servers');
+      await app.fill('Command', 'echo hi');
+      await app.js(
+        `top().querySelectorAll('.host input').forEach(i => { if (i.checked !== arguments[0].includes(i.value)) i.click() })`,
+        ids
+      );
+      await app.click('Run');
+      await app.sees('Enter the master password');
+    };
+    await start();
+    await app.click('Cancel');
+    await sleep(1000);
+    assert(!(await asks(app)), 'giving up once is enough');
+    await app.click('Close');
+    await start();
+    await answer(app, 'chủ nhà 123');
+    await app.sees('2 / 2', 20000);
+    assert.equal(await app.js(`return top().querySelectorAll('.host button.ok').length`), 2);
+    await app.click('Close');
+    await app.invoke('master_set', { password: '', ids });
   });
   feature(A, 'empty the history of undo', async ({ app }) => {
     await app.click('Settings');

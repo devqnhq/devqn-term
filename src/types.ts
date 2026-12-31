@@ -185,6 +185,8 @@ export interface Settings {
   /** The KeePass file with passwords of sessions, and its key file. */
   keepass: string;
   keepassKey: string;
+  /** Lock the master password and KeePass when Windows locks the screen. */
+  lockWithScreen: boolean;
   /** Ids of the sessions used last, newest first. */
   recent: string[];
 }

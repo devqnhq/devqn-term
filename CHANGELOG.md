@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Windows: locking the screen also locks the master password and KeePass. Open sessions stay connected. A tunnel that
+  loses its connection meanwhile comes back after unlocking. Can be turned off in the settings
+- With a locked master password, connecting asks for the master password. Before, it asked for the one of the server
+- With a locked master password, duplicating a session, giving it a new password and running a command on many servers
+  ask for the master password first. Before, the copy had no password and the new password was not saved
 - Sessions can take their password from a KeePass file (`.kdbx`), with or without a key file. Choose the file in the
   settings and the entry in the session. The app asks for the password of the file once, and only reads the file
 - A terminal or RDP tab can move to a window of its own, for a second screen: right-click the tab, "Open in its own

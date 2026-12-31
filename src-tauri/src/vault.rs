@@ -23,6 +23,8 @@ struct State {
     key: Option<Key>,
 }
 static STATE: Mutex<State> = Mutex::new(State { path: PathBuf::new(), enabled: false, key: None });
+/// Held while the master password is checked or changed. Locking waits for it: the key must not vanish halfway.
+static BUSY: Mutex<()> = Mutex::new(());
 
 #[derive(Serialize, Deserialize)]
 struct Master {
@@ -74,14 +76,19 @@ pub fn setup(dir: &Path) {
 #[derive(Serialize)]
 pub struct Status {
     enabled: bool,
-    locked: bool,
+    pub locked: bool,
 }
 pub fn status() -> Status {
     let s = STATE.lock().unwrap();
     Status { enabled: s.enabled, locked: s.enabled && s.key.is_none() }
 }
+/// Whether a password is saved that only the master password opens.
+pub fn needs_unlock(id: &str) -> bool {
+    status().locked && has(id)
+}
 /// False if the password is wrong.
 pub fn unlock(password: &str) -> Result<bool, String> {
+    let _busy = BUSY.lock().unwrap();
     let path = STATE.lock().unwrap().path.clone();
     let key = unwrap(password, &read(&path)?);
     let ok = key.is_some();
@@ -91,6 +98,7 @@ pub fn unlock(password: &str) -> Result<bool, String> {
     Ok(ok)
 }
 pub fn lock() {
+    let _busy = BUSY.lock().unwrap();
     STATE.lock().unwrap().key = None
 }
 fn key() -> Result<Option<Key>, String> {
@@ -103,6 +111,7 @@ fn key() -> Result<Option<Key>, String> {
 
 /// Sets, changes or (when empty) removes the master password. `ids` are all sessions that may have a password.
 pub fn set_master(password: &str, ids: &[String]) -> Result<(), String> {
+    let _busy = BUSY.lock().unwrap();
     let old = key()?;
     let path = STATE.lock().unwrap().path.clone();
     match (old, password.is_empty()) {
@@ -179,6 +188,18 @@ pub fn delete(id: &str) -> Result<(), String> {
     }
 }
 
+#[test]
+fn locking_waits_until_the_master_password_is_changed() {
+    let open = || STATE.lock().unwrap().key.is_some();
+    let busy = BUSY.lock().unwrap();
+    STATE.lock().unwrap().key = Some(Key::default());
+    let t = std::thread::spawn(lock);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert!(open());
+    drop(busy);
+    t.join().unwrap();
+    assert!(!open());
+}
 #[test]
 fn master_password_protects_the_key() {
     let k: Key = rand::random();

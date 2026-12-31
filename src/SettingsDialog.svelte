@@ -11,6 +11,7 @@
   import { check as lookForUpdate, update } from './update.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
+  const windows = navigator.userAgent.includes('Windows');
   let folder = $state('');
   let used = $state(0),
     sealed = $state(true);
@@ -128,6 +129,13 @@
   <label class="check"><input type="checkbox" bind:checked={settings[key]} /> {label}</label>
 {/snippet}
 
+<!-- They may have been locked together with the screen -->
+<svelte:window
+  onfocus={() => {
+    refresh();
+    refreshKeePass();
+  }}
+/>
 <Modal title={t('Settings')} width={540} {onclose}>
   <div class="form">
     <div class="row">
@@ -272,6 +280,12 @@
         <button class="fit" onclick={() => setMaster(true)}>{t('Remove it')}</button>
       {/if}
     </div>
+    {#if windows && (master.enabled || settings.keepass)}
+      <label class="check">
+        <input type="checkbox" bind:checked={settings.lockWithScreen} />
+        {t('Lock the saved passwords and KeePass when Windows locks the screen. Open sessions stay connected')}
+      </label>
+    {/if}
     <h3>KeePass</h3>
     <p>{t('Sessions can take their password from a KeePass file. It is only read, never changed.')}</p>
     <label>

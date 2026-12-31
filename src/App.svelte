@@ -55,6 +55,7 @@
     type,
     ui,
     unlock,
+    unlockFor,
     walk
   } from './state.svelte';
   import { setupHistory, showHistory, view } from './history.svelte';
@@ -125,7 +126,7 @@
     const kept = connect && byId(n.Id);
     if (kept) openTab(kept);
   }
-  function duplicate(n: Node) {
+  async function duplicate(n: Node) {
     const copies: [string, string][] = [];
     const copy = (x: Node): Node => {
       const c = { ...x, Id: crypto.randomUUID(), Children: x.Children.map(copy) };
@@ -138,7 +139,12 @@
     c.Name += ' (2)';
     list.splice(list.findIndex(x => x.Id === n.Id) + 1, 0, c);
     save();
-    for (const [from, to] of copies) invoke('copy_password', { from, to }).catch(() => {});
+    try {
+      if (copies.length && (await unlockFor(copies.map(x => x[0]))))
+        for (const [from, to] of copies) await invoke('copy_password', { from, to });
+    } catch (e) {
+      ui.alert(t('The password was not saved'), String(e));
+    }
   }
   async function remove(list: Node[]) {
     if (!list.length) return;

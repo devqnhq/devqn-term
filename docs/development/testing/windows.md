@@ -7,6 +7,8 @@ Windows and installer:
 
 - Install over the last version, start, uninstall. Sessions stay.
 - Update from inside the app, with a session open: it asks first, installs, and opens again as the new version.
+- Lock the screen with a master password set and a session open: the session stays, the next one asks for the master
+  password.
 - Start the app twice: the first window comes to the front, no second one opens.
 
 Terminals and files:

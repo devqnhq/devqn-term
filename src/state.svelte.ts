@@ -40,6 +40,7 @@ export const defaults: Settings = {
   updates: true,
   keepass: '',
   keepassKey: '',
+  lockWithScreen: true,
   recent: []
 };
 
@@ -223,6 +224,8 @@ export async function unlock(): Promise<boolean> {
     if (await invoke<boolean>('master_unlock', { password: r.text })) return true;
   }
 }
+/** Asks for the master password if one of these sessions has a saved password that is locked. */
+export const unlockFor = async (ids: string[]) => !(await invoke<boolean>('master_needed', { ids })) || unlock();
 /** Fills in a missing user name, or returns null if the person cancels. */
 export async function withUser(node: Node, tab: string, suggestion: string): Promise<Node | null> {
   const n = $state.snapshot(node) as Node;
