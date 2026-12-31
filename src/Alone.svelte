@@ -6,16 +6,17 @@
   import AskDialog from './AskDialog.svelte';
   import Screen from './Screen.svelte';
   import Terminal from './Terminal.svelte';
-  import { alone, app, asks, byId, settings, toasts, ui } from './state.svelte';
+  import { alone, app, asks, byId, early, settings, toasts, ui } from './state.svelte';
   import { setLanguage } from './i18n.svelte';
-  import type { Node, Settings, Tab } from './types';
+  import type { Closed, Node, Settings, Tab } from './types';
 
   // A window with one tab of the main window. That window keeps the tab, the session list and the settings; this one
   // only shows it, and gives it back when it closes.
   const tab = $derived(app.tabs[0] as Tab | undefined);
+  let term = $state<ReturnType<typeof Terminal>>();
 
   $effect(() => {
-    if (tab) emit('away-state', { id: alone, state: tab.state, waiting: !!tab.waiting });
+    if (tab) emit('away-state', { id: alone, state: tab.state, waiting: !!tab.waiting, why: tab.why });
   });
 
   let leaving = false;
@@ -23,22 +24,24 @@
     if (leaving) return;
     leaving = true;
     const state = tab?.state ?? 'on',
-      waiting = !!tab?.waiting;
+      waiting = !!tab?.waiting,
+      why = tab?.why;
     if (!tab || waiting || state === 'connecting') {
       // Nothing to hand over: the main window connects. Without its tab this one can no longer do the same
-      const mine = !!tab;
+      const mine = !!tab,
+        left = term?.shown();
       app.tabs = [];
       // Before it has the tab, the connection is still the one of the main window
       if (mine) await invoke('close_tab', { tab: alone, keep: true });
-      await emit('away-home', { id: alone, state, waiting });
+      await emit('away-home', { id: alone, state, waiting, why, left });
       return getCurrentWindow().destroy();
     }
     // The main window takes over the output, then this one hands over the text that is on screen
     const handed = new Promise(r => {
       window.addEventListener('handed', r, { once: true });
-      setTimeout(r, 2500);
+      setTimeout(r, 60000); // a long scrollback needs many seconds
     });
-    await emit('away-home', { id: alone, state, waiting });
+    await emit('away-home', { id: alone, state, waiting, why });
     await handed;
     await getCurrentWindow().destroy();
   }
@@ -70,6 +73,9 @@
       const reply = await ui.push({ title: a.title, text: a.text, kind: a.kind, save: a.save, tab: a.tab });
       invoke('answer', { id: a.id, reply });
     });
+    listen<Closed>('closed', e => {
+      if (e.payload.tab === alone) early.closed = e.payload;
+    });
     listen<{ tab: Tab; sessions: Node[]; settings: Settings }>('away-take', async ({ payload: p }) => {
       if (p.tab.id !== alone || app.tabs.length) return;
       Object.assign(settings, p.settings);
@@ -90,7 +96,7 @@
 />
 <main>
   {#if tab?.node.Kind === 'Rdp'}<Screen tab={app.tabs[0]} active visible />
-  {:else if tab}<Terminal tab={app.tabs[0]} active visible single={false} />{/if}
+  {:else if tab}<Terminal bind:this={term} tab={app.tabs[0]} active visible single={false} />{/if}
 </main>
 {#if toasts.length}<div class="toasts" role="status">
     {#each toasts as x (x.id)}<div class={{ bad: x.bad }}>{x.text}</div>{/each}

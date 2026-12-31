@@ -15,11 +15,24 @@
   import Files from './Files.svelte';
   import Icon from './Icon.svelte';
   import Monitor from './Monitor.svelte';
-  import { address, alone, app, chain, drag, saveSettings, settings, toast, type, ui, withUser } from './state.svelte';
+  import {
+    address,
+    alone,
+    app,
+    chain,
+    drag,
+    early,
+    saveSettings,
+    settings,
+    toast,
+    type,
+    ui,
+    withUser
+  } from './state.svelte';
   import { t } from './i18n.svelte';
   import { highlighter } from './highlight';
   import { themes } from './themes';
-  import type { Tab } from './types';
+  import type { Closed, Shown, Tab } from './types';
 
   let { tab, active, visible, single }: { tab: Tab; active: boolean; visible: boolean; single: boolean } = $props();
   // svelte-ignore state_referenced_locally
@@ -62,50 +75,70 @@
 
   // ---- Moving to another window: the session stays connected, only its output goes somewhere else ----
   /** Output that came before the text of the other window. Null if nothing is awaited. */
-  let held: Uint8Array[] | null = null;
+  let held: Uint8Array[] | null = alone ? [] : null;
+  /** The connection ended before that text came, which would replace the message about it. */
+  let ended: Closed | undefined;
+  /** False in a new window until it has the text of the main one. */
+  let whole = !alone;
   const write = (b: Uint8Array) => term.write(b, () => invoke('term_ack', { tab: tab.id, n: b.length }));
+  /** An empty message is the last one: from now on another window gets the output. */
+  const receive = (b: Uint8Array) => (b.length ? write(b) : term.write('', handOver));
   function output() {
     return new Channel<ArrayBuffer>(b => {
       const bytes = new Uint8Array(b);
-      // An empty message is the last one: from now on another window gets the output
-      if (!bytes.length) term.write('', handOver);
-      else if (held) held.push(bytes);
-      else write(bytes);
+      if (held) held.push(bytes);
+      else receive(bytes);
     });
   }
+  const content = (): Shown => ({ text: serial.serialize(), cols: term.cols, rows: term.rows });
+  /** What the main window goes on with. Nothing if that window still has more than this one. */
+  export const shown = () => (whole ? content() : undefined);
+  /** Same size first, so that long lines break where they did. */
+  function put(s: Shown, then: () => void) {
+    term.reset();
+    term.resize(s.cols, s.rows);
+    term.write(s.text, then);
+  }
   async function handOver() {
-    await emit('away-text', { id: tab.id, text: serial.serialize(), cols: term.cols, rows: term.rows });
+    await emit('away-text', { id: tab.id, ...content() });
     window.dispatchEvent(new Event('handed'));
   }
   function release() {
     const list = held ?? [];
     held = null;
-    list.forEach(write);
+    list.forEach(receive);
     refit();
     invoke('term_resize', { tab: tab.id, cols: term.cols, rows: term.rows });
     if (canFocus()) term.focus();
+    if (ended) stop(ended.reason, ended.lost);
+    ended = undefined;
   }
   async function attach() {
     held = [];
+    ended ??= early.closed;
     let late = 0;
-    const off = await listen<{ id: string; text: string; cols: number; rows: number }>(
-      'away-text',
-      ({ payload: p }) => {
-        if (p.id !== tab.id) return;
-        clearTimeout(late);
-        off();
-        term.reset();
-        // Same size first, so that long lines break where they did
-        term.resize(p.cols, p.rows);
-        term.write(p.text, release);
-      }
-    );
-    // The other window may have crashed
-    late = window.setTimeout(() => {
+    const off = await listen<Shown & { id: string }>('away-text', ({ payload: p }) => {
+      if (p.id !== tab.id) return;
+      clearTimeout(late);
       off();
-      release();
-    }, 2000);
-    await invoke('move_output', { tab: tab.id, out: output() });
+      put(p, () => {
+        whole = true;
+        release();
+      });
+    });
+    // 200000 lines need many seconds. Nothing comes from a window that crashed
+    late = window.setTimeout(
+      () => {
+        off();
+        release();
+      },
+      tab.crashed ? 0 : 60000
+    );
+    if (await invoke('move_output', { tab: tab.id, out: output() })) return;
+    // Never connected, so no text will come
+    clearTimeout(late);
+    off();
+    if (held) release();
   }
   // svelte-ignore state_referenced_locally
   let was = !!tab.away;
@@ -113,7 +146,18 @@
     const away = !!tab.away;
     if (away === was) return;
     was = away;
-    if (!away) untrack(() => (tab.state === 'connecting' || tab.waiting ? connect() : attach()));
+    if (away) return;
+    untrack(() => {
+      const { left } = tab;
+      tab.left = undefined;
+      if (tab.state !== 'connecting' && !tab.waiting) attach();
+      else if (left)
+        put(left, () => {
+          refit();
+          connect();
+        });
+      else connect();
+    });
   });
 
   let retry = 0;
@@ -255,8 +299,10 @@
     refit();
     const observer = new ResizeObserver(refit);
     observer.observe(host);
-    const off = listen<{ tab: string; reason: string; lost: boolean }>('closed', e => {
-      if (e.payload.tab === tab.id && !tab.away) stop(e.payload.reason, e.payload.lost);
+    const off = listen<Closed>('closed', ({ payload: p }) => {
+      if (p.tab !== tab.id || tab.away) return;
+      if (held) ended = p;
+      else stop(p.reason, p.lost);
     });
     off.then(() => (mounted = true));
     return () => {

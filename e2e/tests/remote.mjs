@@ -83,6 +83,28 @@ export default (feature, ctx) => {
     await until(async () => (await colors(app)) > 2, 'the picture after coming back', 15000);
     assert.equal(sh('pgrep -u tester -x Xorg').trim(), xorg);
     await online(app, 'rdp');
+    // The reason for a failure in that window comes back with the tab
+    await tabMenu(app, 'rdp', 'Open in its own window');
+    await app.until(() => app.js(`return !!document.querySelector('.tab.out')`), 'the tab to leave', 20000);
+    await app.at(...(await app.middle(`return document.querySelector('.tab.out span')`)));
+    await app.sees('This tab is in its own window.');
+    await app.inOther(async () => {
+      await until(async () => (await app.js(`return document.querySelector('canvas')?.width`)) > 100, 'the picture');
+      sh('pkill -u tester Xorg || true');
+      await app.sees('Reconnect', 30000);
+      sh('pkill -x xrdp || true');
+      await app.click('Reconnect');
+      await app.sees('The computer refused the connection.', 30000);
+    });
+    await app.click('Bring back to this window');
+    await until(async () => !(await app.has('This tab is in its own window.')), 'the tab to come back');
+    await app.sees('The computer refused the connection.');
+    await until(() => {
+      sh('pgrep -x xrdp || { rm -f /run/xrdp/xrdp.pid /var/run/xrdp.pid; xrdp >/dev/null 2>&1; }');
+      return sh('ss -ltn').includes(':3390');
+    }, 'the server to start again');
+    await app.click('Reconnect');
+    await online(app, 'rdp');
     await closeAll(app);
   });
 };

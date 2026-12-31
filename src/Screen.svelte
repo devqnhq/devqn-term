@@ -12,6 +12,7 @@
     asks,
     byId,
     chain,
+    early,
     save,
     saveSettings,
     settings,
@@ -21,12 +22,11 @@
   } from './state.svelte';
   import { t } from './i18n.svelte';
   import { scancodes } from './keys';
-  import type { Tab } from './types';
+  import type { Closed, Tab } from './types';
 
   let { tab, active, visible }: { tab: Tab; active: boolean; visible: boolean } = $props();
   let box: HTMLDivElement, cv: HTMLCanvasElement;
   let cursor = $state('default'),
-    why = $state(''),
     full = $state(false),
     mounted = $state(false);
   let failed = false,
@@ -75,6 +75,8 @@
     asked = '';
     fitLater();
     grab();
+    // Lost before this window could notice
+    if (early.closed && tab.state === 'on') stop(early.closed.reason);
   }
   // svelte-ignore state_referenced_locally
   let was = !!tab.away;
@@ -82,11 +84,16 @@
     const away = !!tab.away;
     if (away === was) return;
     was = away;
-    if (!away) untrack(() => (tab.state === 'connecting' ? connect() : attach()));
+    if (away) return;
+    untrack(() => {
+      failed = refused(tab.why ?? '');
+      if (tab.state === 'connecting') connect();
+      else attach();
+    });
   });
   async function connect() {
     tab.state = 'connecting';
-    why = '';
+    tab.why = '';
     questioned = false;
     const node = await withUser(tab.node, tab.id, 'Administrator');
     if (!node) return stop(t('Cancelled.'));
@@ -107,16 +114,17 @@
       stop(String(e));
     }
   }
+  const refused = (reason: string) =>
+    reason.startsWith(t('Sign-in refused: check the user name, password and domain.'));
   function stop(reason: string) {
     // The time ran out while the person was reading the question about the certificate
-    const refused = reason.startsWith(t('Sign-in refused: check the user name, password and domain.'));
-    if (questioned && tab.state === 'connecting' && !refused && reason.startsWith(t('Could not connect.')))
+    if (questioned && tab.state === 'connecting' && !refused(reason) && reason.startsWith(t('Could not connect.')))
       return void connect();
     // Ask for the password again only if it was refused
-    failed = tab.state !== 'on' && refused;
+    failed = tab.state !== 'on' && refused(reason);
     tab.state = 'off';
     grab();
-    why = reason;
+    tab.why = reason;
     if (full) toggle();
   }
 
@@ -276,9 +284,9 @@
       if (tab.state === 'connecting' && asks.some(a => a.tab === tab.id)) questioned = true;
     }, 100);
     const off = [
-      listen<{ tab: string; reason: string }>('closed', e => {
+      listen<Closed>('closed', e => {
         if (e.payload.tab !== tab.id) return;
-        if (tab.away) why = e.payload.reason;
+        if (tab.away) tab.why = e.payload.reason;
         else stop(e.payload.reason);
       }),
       listen<{ tab: string; event: string }>('screen', e => {
@@ -395,7 +403,7 @@
     ></canvas>
     {#if tab.state === 'off'}
       <div class="msg">
-        <p>{why}</p>
+        <p>{tab.why}</p>
         <div>
           <button class="main" onclick={() => connect()}>
             {t('Reconnect')}

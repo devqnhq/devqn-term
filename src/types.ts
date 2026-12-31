@@ -70,6 +70,24 @@ export interface Tab {
   away?: boolean;
   /** The connection dropped, and the tab connects again in a moment. */
   waiting?: boolean;
+  /** Its own window ended without giving it back. */
+  crashed?: boolean;
+  /** Why an RDP tab is not connected. */
+  why?: string;
+  /** What its own window showed, for the terminal here to go on with. */
+  left?: Shown;
+}
+/** The content of a terminal, with the size it was drawn for. */
+export interface Shown {
+  text: string;
+  cols: number;
+  rows: number;
+}
+export interface Closed {
+  tab: string;
+  reason: string;
+  /** The connection dropped, as opposed to a normal end. */
+  lost: boolean;
 }
 
 export interface Entry {

@@ -492,28 +492,28 @@
       // The connection was lost while the window opened
       if (x.state !== 'on') return recall(x);
       const tab = $state.snapshot(x);
-      x.away = true;
+      Object.assign(x, { away: true, crashed: false });
       // This window goes on with another tab, or with the start screen
       const pane = app.panes.indexOf(id);
       if (pane >= 0) app.panes[pane] = app.tabs.find(y => !y.away && !app.panes.includes(y.id))?.id ?? '';
       if (app.active === id) app.active = app.panes[Math.max(0, pane)];
       emit('away-take', { tab, sessions: $state.snapshot(app.sessions), settings: $state.snapshot(settings) });
     });
-    type State = { id: string; state: Tab['state']; waiting: boolean };
+    type State = Pick<Tab, 'id' | 'state' | 'waiting' | 'why' | 'left'>;
     listen<State>('away-state', ({ payload: p }) => {
       const x = find(p.id);
-      if (x?.away) Object.assign(x, { state: p.state, waiting: p.waiting });
+      if (x?.away) Object.assign(x, { state: p.state, waiting: p.waiting, why: p.why });
     });
     listen<State>('away-home', ({ payload: p }) => {
       const x = find(p.id);
       if (!x?.away) return;
-      Object.assign(x, { state: p.state, waiting: p.waiting, away: false });
+      Object.assign(x, { state: p.state, waiting: p.waiting, why: p.why, left: p.left, away: false });
       show(p.id);
     });
     // The window is gone. Usually its tab is back by now
     listen<string>('away-gone', ({ payload: id }) => {
       const x = find(id);
-      if (x?.away) x.away = false;
+      if (x?.away) Object.assign(x, { away: false, crashed: true });
     });
   }
 

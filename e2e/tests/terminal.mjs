@@ -360,21 +360,49 @@ export default (feature, ctx) => {
     await closeAll(app);
     await open(app, 'auto');
     await online(app, 'auto');
+    // Printed while the tab is in the other window
+    await app.run('clear; sleep 4; echo there-$((40+2))');
     await tabMenu(app, 'auto', 'Open in its own window');
     await app.until(() => app.js(`return !!document.querySelector('.tab.out')`), 'the tab to leave', 20000);
     await app.at(...(await app.middle(`return document.querySelector('.tab.out span')`)));
     await app.sees('This tab is in its own window.');
-    await sleep(1500);
+    await sleep(5000);
     sh(`pkill -u tester sshd || true`);
     await app.until(() => app.js(`return !document.querySelector('.tab.out i.on')`), 'the connection to drop');
     // Late enough that the other window would reconnect too, if it still could
     await sleep(3300);
     await app.click('Bring back to this window');
     await online(app, 'auto');
+    await app.shows(/^there-42$/);
     await sleep(4000);
     await app.run('clear; echo mine-$((40+2))');
     await app.shows(/^mine-42$/);
     assert.equal(sh(`pgrep -u tester -x bash | wc -l`).trim(), '1');
+  });
+  feature(A, 'a connection that is lost while the window opens is noticed there', async ({ app }) => {
+    await closeAll(app);
+    await open(app, 'auto');
+    await online(app, 'auto');
+    await app.run('clear; echo here-$((40+2))');
+    await app.shows(/^here-42$/);
+    // The message comes after the new window asked for the tab, and before it shows it
+    await app.js(`const { invoke, transformCallback } = window.__TAURI_INTERNALS__;
+      const handler = transformCallback(({ payload: tab }) =>
+        invoke('plugin:event|emit', { event: 'closed', payload: { tab, reason: 'Lost early', lost: true } }), true);
+      invoke('plugin:event|listen', { event: 'away-ready', target: { kind: 'Any' }, handler })`);
+    await tabMenu(app, 'auto', 'Open in its own window');
+    await app.until(() => app.js(`return !!document.querySelector('.tab.out')`), 'the tab to leave', 20000);
+    await app.until(
+      () => app.js(`return !document.querySelector('.tab.out i.on')`),
+      'the other window to notice',
+      5000
+    );
+    await app.at(...(await app.middle(`return document.querySelector('.tab.out span')`)));
+    await app.click('Bring back to this window');
+    await online(app, 'auto');
+    // With what was on the screen before, and the reason
+    await app.shows(/^here-42$/);
+    await app.shows(/^Lost early$/);
   });
   feature(A, 'session log', async () => {
     const dir = ctx.home + '/.config/DevQNTerm/logs';
@@ -391,6 +419,39 @@ export default (feature, ctx) => {
     await app.run('echo local-$((3*3))');
     await app.shows(/^local-9$/);
     await closeAll(app);
+  });
+  feature(A, 'a very long scrollback goes to the other window and back', async ({ app }) => {
+    const lines = async n => {
+      await app.click('Settings');
+      if (!(await app.has('Lines to keep'))) await app.click('Terminal');
+      await app.fill('Lines to keep', String(n));
+      await app.press('Escape');
+    };
+    await lines(100000);
+    await app.click('Terminal on this computer');
+    await app.until(async () => (await app.rows()).length, 'a prompt');
+    await app.run(
+      `clear; seq -f 'line %.0f aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj' 1 90000; echo done-$((40+2))`
+    );
+    await until(async () => (await app.rows()).includes('done-42'), 'the output', 60000);
+    const [name] = await tabs(app);
+    await tabMenu(app, name, 'Open in its own window');
+    await app.until(() => app.js(`return !!document.querySelector('.tab.out')`), 'the tab to leave', 20000);
+    await app.at(...(await app.middle(`return document.querySelector('.tab.out span')`)));
+    // At once, while the text is still on its way
+    await app.click('Bring back to this window');
+    await until(async () => !(await app.has('This tab is in its own window.')), 'the tab to come back', 60000);
+    await until(async () => (await app.rows()).includes('done-42'), 'the text to come back', 60000);
+    const file = ctx.home + '/work/long.txt';
+    await app.files(file);
+    await app.js(
+      `document.querySelector('.view:not(.hide) .term').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, ctrlKey: true, clientX: 500, clientY: 300 }))`
+    );
+    await app.click('Save the output to a file');
+    await until(() => readFileSync(file, 'utf8').includes('done-42'), 'the file');
+    assert.equal(readFileSync(file, 'utf8').match(/^line \d+ /gm).length, 90000);
+    await closeAll(app);
+    await lines(20000);
   });
   feature(A, 'graphical programs of the server (X11)', async ({ app }) => {
     await session(

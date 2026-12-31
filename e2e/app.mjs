@@ -107,6 +107,20 @@ export class App {
       await sleep(120);
     }
   }
+  /** Runs `f` in the window of a single tab, then goes back to the main one. */
+  async inOther(f) {
+    const main = await this.call('GET', '/window');
+    const other = await this.until(
+      async () => (await this.call('GET', '/window/handles')).find(h => h !== main),
+      'the other window'
+    );
+    await this.call('POST', '/window', { handle: other });
+    try {
+      return await f();
+    } finally {
+      await this.call('POST', '/window', { handle: main });
+    }
+  }
   // ---- By text ----
   async click(text) {
     await this.until(

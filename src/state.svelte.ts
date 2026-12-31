@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { emit } from '@tauri-apps/api/event';
 import { t } from './i18n.svelte';
-import { ports, type Kind, type Node, type Options, type Settings, type Tab } from './types';
+import { ports, type Closed, type Kind, type Node, type Options, type Settings, type Tab } from './types';
 
 export const defaults: Settings = {
   language: '',
@@ -67,6 +67,8 @@ export const settings = $state<Settings>({ ...defaults });
 
 /** The id of the tab this window was opened for. Empty in the main window. */
 export const alone = new URLSearchParams(location.search).get('tab') ?? '';
+/** Filled if the connection of that tab ended, maybe before this window showed the tab. */
+export const early: { closed?: Closed } = {};
 
 let settingsTimer = 0;
 export function saveSettings() {

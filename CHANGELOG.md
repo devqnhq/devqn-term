@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- A tab with a very long scrollback, such as 100000 lines, keeps all of it when it moves to a window of its own and
+  back. Before, the old lines could be lost
+- A tab that comes back from its own window while it waits to reconnect keeps what was printed there
+- An RDP tab that comes back from its own window says why it is not connected, and asks for the password again if the
+  server refused it
+- A connection that is lost just while the window of its tab opens is noticed, and comes back by itself if the session
+  is set to do so
+
 ## 1.12.0
 
 - Windows: locking the screen also locks the master password and KeePass. Open sessions stay connected. A tunnel that
