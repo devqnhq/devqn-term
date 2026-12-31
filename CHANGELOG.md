@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.12.1
 
 - A tab with a very long scrollback, such as 100000 lines, keeps all of it when it moves to a window of its own and
   back. Before, the old lines could be lost
