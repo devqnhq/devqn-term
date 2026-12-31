@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.12.0
 
 - Windows: locking the screen also locks the master password and KeePass. Open sessions stay connected. A tunnel that
   loses its connection meanwhile comes back after unlocking. Can be turned off in the settings
@@ -11,6 +11,8 @@
   settings and the entry in the session. The app asks for the password of the file once, and only reads the file
 - A terminal or RDP tab can move to a window of its own, for a second screen: right-click the tab, "Open in its own
   window". The session stays connected. Closing that window brings the tab back
+- Importing a session list that was exported here and changed since: the changed sessions no longer share the saved
+  password and the tunnels of the ones they were copied from, and keep their own jump host
 
 ## 1.11.1
 
