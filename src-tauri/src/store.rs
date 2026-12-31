@@ -3,7 +3,7 @@
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
 };
@@ -201,44 +201,84 @@ impl Store {
 }
 
 /// Merges trees: folders with the same name are shared and known sessions skipped. Returns (added, existing).
+/// Passwords are saved by id and running tunnels known by it, so what is added never gets an id that is taken.
 pub fn merge(into: &mut Vec<Node>, from: Vec<Node>) -> (usize, usize) {
-    let mut have = HashSet::new();
-    for n in into.iter() {
-        n.walk(&mut |x| {
-            if x.kind != Kind::Folder {
-                have.insert(x.key());
-            }
-        })
+    #[derive(Default)]
+    struct Seen {
+        /// The sessions that are there, with their ids.
+        have: HashMap<(Kind, String, String, u16, String), String>,
+        taken: HashSet<String>,
+        added: HashSet<String>,
+        /// The id in `from`, and the one that session has now.
+        now: HashMap<String, String>,
     }
-    fn go(
-        list: &mut Vec<Node>,
-        from: Vec<Node>,
-        have: &mut HashSet<(Kind, String, String, u16, String)>,
-        r: &mut (usize, usize),
-    ) {
+    impl Seen {
+        fn free(&mut self, id: &mut String) {
+            if !self.taken.insert(id.clone()) {
+                *id = new_id();
+                self.taken.insert(id.clone());
+            }
+        }
+        /// What was added goes on using the jump hosts it came with.
+        fn follow(&self, list: &mut [Node]) {
+            for n in list {
+                if self.added.contains(&n.id)
+                    && let Some(id) = self.now.get(&n.opt.jump)
+                {
+                    n.opt.jump = id.clone()
+                }
+                self.follow(&mut n.children)
+            }
+        }
+    }
+    fn go(list: &mut Vec<Node>, from: Vec<Node>, seen: &mut Seen, r: &mut (usize, usize)) {
         for mut n in from {
             if n.kind != Kind::Folder {
-                if have.insert(n.key()) {
-                    list.push(n);
-                    r.0 += 1
+                let old = n.id.clone();
+                let id = if let Some(id) = seen.have.get(&n.key()) {
+                    r.1 += 1;
+                    id.clone()
                 } else {
-                    r.1 += 1
-                }
+                    seen.free(&mut n.id);
+                    for t in &mut n.opt.tunnels {
+                        seen.free(&mut t.id)
+                    }
+                    let id = n.id.clone();
+                    seen.have.insert(n.key(), id.clone());
+                    seen.added.insert(id.clone());
+                    list.push(n);
+                    r.0 += 1;
+                    id
+                };
+                // An id that is there twice means the first one, as everywhere
+                seen.now.entry(old).or_insert(id);
                 continue;
             }
             let kids = std::mem::take(&mut n.children);
             if let Some(f) = list.iter_mut().find(|x| x.kind == Kind::Folder && x.name == n.name) {
-                go(&mut f.children, kids, have, r)
+                go(&mut f.children, kids, seen, r)
             } else {
-                go(&mut n.children, kids, have, r);
+                go(&mut n.children, kids, seen, r);
                 if !n.children.is_empty() {
+                    seen.free(&mut n.id);
                     list.push(n)
                 }
             }
         }
     }
+    let mut seen = Seen::default();
+    for n in into.iter() {
+        n.walk(&mut |x| {
+            seen.taken.insert(x.id.clone());
+            seen.taken.extend(x.opt.tunnels.iter().map(|t| t.id.clone()));
+            if x.kind != Kind::Folder {
+                seen.have.entry(x.key()).or_insert_with(|| x.id.clone());
+            }
+        })
+    }
     let mut r = (0, 0);
-    go(into, from, &mut have, &mut r);
+    go(into, from, &mut seen, &mut r);
+    seen.follow(into);
     r
 }
 

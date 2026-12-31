@@ -121,6 +121,52 @@ fn one_file_per_session() {
 }
 
 #[test]
+fn an_imported_session_never_shares_an_id_and_its_password() {
+    let list = |host: &str| {
+        let t = r#"{"Version":1,"Sessions":[{"Id":"f","Kind":"Folder","Name":"f","Children":[{"Id":"gate","Kind":"Ssh","Name":"gate","Host":"HOST"},{"Id":"in","Kind":"Ssh","Name":"in","Host":"HOST","Opt":{"jump":"gate"}},{"Id":"same","Kind":"Ssh","Name":"same","Host":"h","Opt":{"jump":"gate"}}]}]}"#;
+        run("list.json", t.replace("HOST", host)).1.nodes
+    };
+    // On a new computer the ids stay
+    let mut s = vec![];
+    merge(&mut s, list("h"));
+    assert_eq!(s[0].children.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(), ["gate", "in", "same"]);
+    // The same list with other servers: the password saved for "gate" is not for them
+    assert_eq!(merge(&mut s, list("other")), (2, 1));
+    let k = &s[0].children;
+    let ids: std::collections::HashSet<_> = k.iter().map(|n| n.id.as_str()).collect();
+    assert_eq!((k.len(), ids.len()), (5, 5));
+    // Each goes on through the jump host of its own list
+    assert_eq!([&k[1].opt.jump, &k[2].opt.jump, &k[4].opt.jump], [&k[0].id, &k[0].id, &k[3].id]);
+}
+
+#[test]
+fn an_imported_session_keeps_its_own_jump_host_and_tunnels() {
+    let node = |id: &str, name: &str, host: &str, opt: &str| {
+        format!(r#"{{"Id":"{id}","Kind":"Ssh","Name":"{name}","Host":"{host}","Opt":{opt}}}"#)
+    };
+    let list =
+        |nodes: &[String]| run("list.json", format!(r#"{{"Version":1,"Sessions":[{}]}}"#, nodes.join(","))).1.nodes;
+    let (gate, other) = (node("gate", "gate", "h", "{}"), node("gate", "gate", "other", "{}"));
+    // The jump host is there already under another id, from an earlier import of the same list
+    let mut s = vec![];
+    merge(&mut s, list(&[gate.clone()]));
+    merge(&mut s, list(&[other.clone()]));
+    let via = r#"{"jump":"gate","tunnels":[{"id":"t","port":1}]}"#;
+    assert_eq!(merge(&mut s, list(&[other.clone(), node("in", "in", "a", via)])), (1, 1));
+    assert_eq!(s[2].opt.jump, s[1].id);
+    assert_ne!(s[1].id, s[0].id);
+    // A running tunnel is known by its id
+    merge(&mut s, list(&[node("in", "in", "b", via)]));
+    assert_eq!(s[2].opt.tunnels[0].id, "t");
+    assert_ne!(s[3].opt.tunnels[0].id, "t");
+    // A list that has one id twice: the first is the one that was used
+    let mut s = vec![];
+    merge(&mut s, list(&[gate, other, node("in", "in", "a", via)]));
+    assert_eq!(s[2].opt.jump, s[0].id);
+    assert_ne!(s[1].id, s[0].id);
+}
+
+#[test]
 fn rdp_file() {
     let (v, _) = run(
         "office pc.rdp",
