@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { emit } from '@tauri-apps/api/event';
 import { t } from './i18n.svelte';
 import { ports, type Kind, type Node, type Options, type Settings, type Tab } from './types';
 
@@ -176,6 +177,7 @@ let saving = Promise.resolve(true);
 export function save() {
   if (alone) return saving;
   const sessions = $state.snapshot(app.sessions);
+  emit('away-sessions', sessions);
   saving = saving
     .then(() => invoke('save_sessions', { sessions }))
     .then(

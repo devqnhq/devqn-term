@@ -6,7 +6,7 @@
   import AskDialog from './AskDialog.svelte';
   import Screen from './Screen.svelte';
   import Terminal from './Terminal.svelte';
-  import { alone, app, asks, settings, toasts, ui } from './state.svelte';
+  import { alone, app, asks, byId, settings, toasts, ui } from './state.svelte';
   import { setLanguage } from './i18n.svelte';
   import type { Node, Settings, Tab } from './types';
 
@@ -22,12 +22,23 @@
   async function leave() {
     if (leaving) return;
     leaving = true;
+    const state = tab?.state ?? 'on',
+      waiting = !!tab?.waiting;
+    if (!tab || waiting || state === 'connecting') {
+      // Nothing to hand over: the main window connects. Without its tab this one can no longer do the same
+      const mine = !!tab;
+      app.tabs = [];
+      // Before it has the tab, the connection is still the one of the main window
+      if (mine) await invoke('close_tab', { tab: alone, keep: true });
+      await emit('away-home', { id: alone, state, waiting });
+      return getCurrentWindow().destroy();
+    }
     // The main window takes over the output, then this one hands over the text that is on screen
     const handed = new Promise(r => {
       window.addEventListener('handed', r, { once: true });
       setTimeout(r, 2500);
     });
-    await emit('away-home', { id: alone, state: tab?.state ?? 'on', waiting: !!tab?.waiting });
+    await emit('away-home', { id: alone, state, waiting });
     await handed;
     await getCurrentWindow().destroy();
   }
@@ -47,6 +58,12 @@
     });
     listen<string>('away-recall', e => {
       if (e.payload === alone) leave();
+    });
+    // Edited in the main window. An old address would get the password of the new one
+    listen<Node[]>('away-sessions', ({ payload }) => {
+      app.sessions = payload;
+      const node = tab && byId(tab.node.Id);
+      if (node) Object.assign(tab.node, node);
     });
     listen<Question>('ask', async ({ payload: a }) => {
       if (a.tab !== alone) return;

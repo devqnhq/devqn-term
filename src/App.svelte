@@ -489,6 +489,8 @@
     listen<string>('away-ready', ({ payload: id }) => {
       const x = find(id);
       if (!x) return;
+      // The connection was lost while the window opened
+      if (x.state !== 'on') return recall(x);
       const tab = $state.snapshot(x);
       x.away = true;
       // This window goes on with another tab, or with the start screen
@@ -667,6 +669,7 @@
         'folder',
         t('File manager'),
         () => {
+          if (current?.away) return;
           if (current?.node.Kind === 'Ssh') current.files = !current.files;
           else if (current?.node.Kind !== 'Sftp' && current?.node.Kind !== 'Ftp')
             toast(t('Open an SSH session first.'), true);

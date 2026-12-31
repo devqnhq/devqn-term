@@ -356,6 +356,26 @@ export default (feature, ctx) => {
     await app.type('r');
     await online(app, 'auto');
   });
+  feature(A, 'a tab that comes back while it waits to reconnect connects once', async ({ app }) => {
+    await closeAll(app);
+    await open(app, 'auto');
+    await online(app, 'auto');
+    await tabMenu(app, 'auto', 'Open in its own window');
+    await app.until(() => app.js(`return !!document.querySelector('.tab.out')`), 'the tab to leave', 20000);
+    await app.at(...(await app.middle(`return document.querySelector('.tab.out span')`)));
+    await app.sees('This tab is in its own window.');
+    await sleep(1500);
+    sh(`pkill -u tester sshd || true`);
+    await app.until(() => app.js(`return !document.querySelector('.tab.out i.on')`), 'the connection to drop');
+    // Late enough that the other window would reconnect too, if it still could
+    await sleep(3300);
+    await app.click('Bring back to this window');
+    await online(app, 'auto');
+    await sleep(4000);
+    await app.run('clear; echo mine-$((40+2))');
+    await app.shows(/^mine-42$/);
+    assert.equal(sh(`pgrep -u tester -x bash | wc -l`).trim(), '1');
+  });
   feature(A, 'session log', async () => {
     const dir = ctx.home + '/.config/DevQNTerm/logs';
     const all = readdirSync(dir)
