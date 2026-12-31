@@ -80,6 +80,9 @@
   let ended: Closed | undefined;
   /** False in a new window until it has the text of the main one. */
   let whole = !alone;
+  /** The last end of the connection while another window had the tab. */
+  let missed: Closed | undefined;
+  let dropAttach = () => {};
   const write = (b: Uint8Array) => term.write(b, () => invoke('term_ack', { tab: tab.id, n: b.length }));
   /** An empty message is the last one: from now on another window gets the output. */
   const receive = (b: Uint8Array) => (b.length ? write(b) : term.write('', handOver));
@@ -112,9 +115,12 @@
     if (canFocus()) term.focus();
     if (ended) stop(ended.reason, ended.lost);
     ended = undefined;
+    tab.moving = false;
+    window.dispatchEvent(new Event('settled'));
   }
   async function attach() {
     held = [];
+    tab.moving = true;
     ended ??= early.closed;
     let late = 0;
     const off = await listen<Shown & { id: string }>('away-text', ({ payload: p }) => {
@@ -134,10 +140,19 @@
       },
       tab.crashed ? 0 : 60000
     );
-    if (await invoke('move_output', { tab: tab.id, out: output() })) return;
+    dropAttach = () => {
+      clearTimeout(late);
+      off();
+    };
+    const connected = await invoke<boolean | null>('move_output', { tab: tab.id, out: output() });
+    // It ended on the way, when neither window was listening for this one
+    if (connected === false && missed && tab.state === 'on') {
+      if (held) ended ??= missed;
+      else stop(missed.reason, missed.lost);
+    }
+    if (connected !== null) return;
     // Never connected, so no text will come
-    clearTimeout(late);
-    off();
+    dropAttach();
     if (held) release();
   }
   // svelte-ignore state_referenced_locally
@@ -146,12 +161,14 @@
     const away = !!tab.away;
     if (away === was) return;
     was = away;
-    if (away) return;
+    if (away) return void (missed = undefined);
     untrack(() => {
       const { left } = tab;
       tab.left = undefined;
-      if (tab.state !== 'connecting' && !tab.waiting) attach();
-      else if (left)
+      if (tab.state !== 'connecting' && !tab.waiting) return void attach();
+      // This window goes on trying, also if the server is still down
+      retrying = !!tab.node.Opt.auto;
+      if (left)
         put(left, () => {
           refit();
           connect();
@@ -194,6 +211,7 @@
   }
   let retrying = false;
   function stop(reason: string, lost: boolean) {
+    clearTimeout(retry);
     tab.state = 'off';
     why = reason;
     term.write(`\r\n\x1b[33m${reason.replace(/\n/g, '\r\n')}\x1b[0m\r\n`);
@@ -300,13 +318,15 @@
     const observer = new ResizeObserver(refit);
     observer.observe(host);
     const off = listen<Closed>('closed', ({ payload: p }) => {
-      if (p.tab !== tab.id || tab.away) return;
-      if (held) ended = p;
+      if (p.tab !== tab.id) return;
+      if (tab.away) missed = p;
+      else if (held) ended = p;
       else stop(p.reason, p.lost);
     });
     off.then(() => (mounted = true));
     return () => {
       clearTimeout(retry);
+      dropAttach();
       observer.disconnect();
       off.then(f => f());
       term.dispose();

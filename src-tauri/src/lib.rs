@@ -454,10 +454,11 @@ async fn open_window(app: AppHandle, tab: String, title: String) -> R<()> {
         .map(|_| ())
         .map_err(text)
 }
-/// Sends the output of a connected tab to another window from now on. False if the tab is not connected.
+/// Sends the output of a tab to another window from now on. Returns whether it is still connected, or nothing if it
+/// never was.
 #[tauri::command]
-fn move_output(c: State<Core>, tab: String, out: Channel<InvokeResponseBody>) -> bool {
-    let Some(o) = c.outputs.lock().unwrap().get(&tab).cloned() else { return false };
+fn move_output(c: State<Core>, tab: String, out: Channel<InvokeResponseBody>) -> Option<bool> {
+    let o = c.outputs.lock().unwrap().get(&tab).cloned()?;
     {
         let mut o = o.lock().unwrap();
         // Empty, so the window before knows that it got everything
@@ -465,9 +466,15 @@ fn move_output(c: State<Core>, tab: String, out: Channel<InvokeResponseBody>) ->
         *o = out;
     }
     if let Some(s) = c.screens.lock().unwrap().get(&tab) {
-        s.redraw()
+        s.redraw();
+        return Some(true);
     }
-    true
+    let terminals = c.terminals.lock().unwrap();
+    let t = terminals.get(&tab);
+    if let Some(t) = t {
+        t.flow.refill()
+    }
+    Some(t.is_some())
 }
 
 /// Writes everything the terminal receives to a file.

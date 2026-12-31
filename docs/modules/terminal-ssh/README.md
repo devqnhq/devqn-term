@@ -13,5 +13,7 @@ Read this before changing SSH, a local shell or a serial port. Code: `ssh.rs`, `
 - The bar with processor and memory runs `ssh::STATS`, a plain shell command. Nothing is installed on the server.
 - **A tab in a window of its own** (`Alone.svelte`, also for RDP): the tab stays in the main window, marked `away`. Only
   the main window saves settings and sessions. `move_output` switches the output, and sends the window before an empty
-  message, so it knows that it got everything and hands over its text. The new window must never call
-  `close_leftovers`, which ends every session.
+  message, so it knows that it got everything and hands over its text. The new window gives the tab back only after it
+  has the output and the text itself. A connection can end on the way, when neither window listens, so `move_output` also
+  returns whether the tab is still connected. The new window must never call `close_leftovers`, which ends every
+  session.

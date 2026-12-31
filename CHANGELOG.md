@@ -9,6 +9,10 @@
   server refused it
 - A connection that is lost just while the window of its tab opens is noticed, and comes back by itself if the session
   is set to do so
+- A tab that comes back from its own window while the server is down goes on reconnecting. Before, it stopped after one
+  attempt
+- A connection that is lost just while a tab comes back is noticed. Before, the tab looked connected and did nothing
+- A tab whose own window is closed right after it opened no longer freezes
 
 ## 1.12.0
 

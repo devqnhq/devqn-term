@@ -34,6 +34,10 @@ impl Flow {
             (self.out)(part.to_vec());
         }
     }
+    /// Another window draws from now on. One that crashed never tells what it has drawn.
+    pub fn refill(&self) {
+        self.credit.add_permits(WINDOW.saturating_sub(self.credit.available_permits()))
+    }
     /// The terminal has drawn `n` bytes.
     pub fn ack(&self, n: usize) {
         if n <= WINDOW && self.credit.available_permits() + n <= WINDOW {
@@ -203,6 +207,21 @@ mod tests {
         }
         t.await.unwrap();
         assert_eq!(*got.lock().unwrap(), 3 * WINDOW);
+    }
+
+    #[tokio::test]
+    async fn another_window_gets_output_the_last_one_never_acked() {
+        let got = Arc::new(Mutex::new(0));
+        let g = got.clone();
+        let f = Flow::new(Arc::new(move |d| *g.lock().unwrap() += d.len()));
+        f.send(&vec![0; WINDOW]).await;
+        f.refill();
+        tokio::time::timeout(Duration::from_secs(5), f.send(&vec![0; WINDOW])).await.unwrap();
+        assert_eq!(*got.lock().unwrap(), 2 * WINDOW);
+        // Late answers of the last window must not add up to more than one window
+        f.refill();
+        f.ack(WINDOW);
+        assert_eq!(f.credit.available_permits(), WINDOW);
     }
 
     #[cfg(target_os = "linux")]

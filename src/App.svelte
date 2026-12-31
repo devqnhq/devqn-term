@@ -477,7 +477,7 @@
   }
 
   // ---- A tab in a window of its own, see Alone.svelte ----
-  const canLeave = (x: Tab) => x.state === 'on' && !x.away && !['Sftp', 'Ftp', 'Vnc'].includes(x.node.Kind);
+  const canLeave = (x: Tab) => x.state === 'on' && !x.away && !x.moving && !['Sftp', 'Ftp', 'Vnc'].includes(x.node.Kind);
   async function detach(x: Tab) {
     x.files = false;
     const { id } = x;

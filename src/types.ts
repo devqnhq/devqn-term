@@ -70,6 +70,8 @@ export interface Tab {
   away?: boolean;
   /** The connection dropped, and the tab connects again in a moment. */
   waiting?: boolean;
+  /** Its text is still on the way from the other window. */
+  moving?: boolean;
   /** Its own window ended without giving it back. */
   crashed?: boolean;
   /** Why an RDP tab is not connected. */

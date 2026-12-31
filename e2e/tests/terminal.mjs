@@ -404,6 +404,95 @@ export default (feature, ctx) => {
     await app.shows(/^here-42$/);
     await app.shows(/^Lost early$/);
   });
+  const out = async (app, name) => {
+    await tabMenu(app, name, 'Open in its own window');
+    await app.until(() => app.js(`return !!document.querySelector('.tab.out')`), 'the tab to leave', 20000);
+    await app.at(...(await app.middle(`return document.querySelector('.tab.out span')`)));
+    await app.sees('This tab is in its own window.');
+  };
+  /** Call it in the other window: that one has the tab. */
+  const ready = async app => {
+    await app.until(() => app.js(`return !!document.querySelector('main .xterm textarea')`), 'the terminal');
+    await sleep(1500);
+  };
+  const back = app =>
+    until(() => app.js(`return !document.querySelector('.tab.out')`), 'the tab to come back', 20000);
+  feature(A, 'a tab that comes back while the server is down goes on trying', async ({ app }) => {
+    await closeAll(app);
+    await open(app, 'auto');
+    await online(app, 'auto');
+    await out(app, 'auto');
+    await app.inOther(() => ready(app));
+    sh('kill $(cat /run/sshd.pid); pkill -u tester sshd || true');
+    try {
+      await app.until(() => app.js(`return !document.querySelector('.tab.out i.on')`), 'the connection to drop');
+      await app.click('Bring back to this window');
+      await back(app);
+      await sleep(7000); // at least one attempt fails here
+    } finally {
+      sh(
+        `/usr/sbin/sshd -p 2299 -o ListenAddress=127.0.0.1 -o PasswordAuthentication=yes -o UsePAM=yes -o X11Forwarding=yes -o X11UseLocalhost=yes -o GatewayPorts=no -o 'Subsystem=sftp internal-sftp'`
+      );
+    }
+    await online(app, 'auto');
+  });
+  feature(A, 'a connection that is lost on the way back is noticed', async ({ app }) => {
+    await closeAll(app);
+    await open(app, 'auto');
+    await online(app, 'auto');
+    const bash = sh('pgrep -u tester -x bash').trim();
+    await out(app, 'auto');
+    await app.inOther(async () => {
+      await ready(app);
+      // The message that gives the tab back takes three seconds
+      await app.js(`const f = window.fetch; window.fetch = async (u, o) => {
+        if (/plugin:event.emit/.test(decodeURIComponent(String(u.url ?? u))) && String(o?.body).includes('away-home'))
+          await new Promise(r => setTimeout(r, 3000));
+        return f(u, o); }`);
+    });
+    await app.click('Bring back to this window');
+    await sleep(1000);
+    sh('pkill -u tester sshd || true');
+    await back(app);
+    await until(() => ![bash, ''].includes(sh('pgrep -u tester -x bash || true').trim()), 'a new shell', 20000);
+    await online(app, 'auto');
+    await app.run('clear; echo again-$((40+2))');
+    await app.shows(/^again-42$/);
+  });
+  feature(A, 'a tab that is called back before its window is ready still works', async ({ app }) => {
+    await closeAll(app);
+    await open(app, 'auto');
+    await online(app, 'auto');
+    await app.js(`const { invoke, transformCallback } = window.__TAURI_INTERNALS__;
+      const f = window.fetch;
+      window.fetch = async (u, o) => {
+        if (/plugin:event.emit/.test(decodeURIComponent(String(u.url ?? u))) && String(o?.body).includes('away-take'))
+          await new Promise(r => setTimeout(r, window.__slow));
+        return f(u, o);
+      };
+      const handler = transformCallback(({ payload }) => window.__recall && invoke('plugin:event|emit', { event: 'away-recall', payload }), false);
+      invoke('plugin:event|listen', { event: 'away-ready', target: { kind: 'Any' }, handler });
+      window.__recall = true`);
+    // Right after the new window has the tab, and before
+    for (const slow of [0, 1500]) {
+      await app.js(`window.__slow = arguments[0]`, slow);
+      await app.run(`clear; echo before-${slow}`);
+      await app.shows(new RegExp(`^before-${slow}$`));
+      await tabMenu(app, 'auto', 'Open in its own window');
+      await until(async () => (await app.call('GET', '/window/handles')).length > 1, 'the window');
+      await until(async () => (await app.call('GET', '/window/handles')).length === 1, 'the window to close', 20000);
+      await back(app);
+      await app.at(
+        ...(await app.middle(
+          `return [...document.querySelectorAll('.tab span')].find(x => x.textContent === 'auto')`
+        ))
+      );
+      await app.shows(new RegExp(`^before-${slow}$`));
+      await app.run(`echo after-${slow}`);
+      await app.shows(new RegExp(`^after-${slow}$`));
+    }
+    await app.js(`window.__recall = false; window.__slow = 0`);
+  });
   feature(A, 'session log', async () => {
     const dir = ctx.home + '/.config/DevQNTerm/logs';
     const all = readdirSync(dir)

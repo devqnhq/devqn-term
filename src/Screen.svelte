@@ -71,20 +71,24 @@
   }
   /** Takes over a connected session from another window. */
   async function attach() {
-    await invoke('move_output', { tab: tab.id, out: output() });
+    const connected = await invoke<boolean | null>('move_output', { tab: tab.id, out: output() });
     asked = '';
     fitLater();
     grab();
     // Lost before this window could notice
-    if (early.closed && tab.state === 'on') stop(early.closed.reason);
+    const end = early.closed ?? (connected === false ? missed : undefined);
+    if (end && tab.state === 'on') stop(end.reason);
+    window.dispatchEvent(new Event('settled'));
   }
+  /** The last end of the connection while another window had the tab. */
+  let missed: Closed | undefined;
   // svelte-ignore state_referenced_locally
   let was = !!tab.away;
   $effect(() => {
     const away = !!tab.away;
     if (away === was) return;
     was = away;
-    if (away) return;
+    if (away) return void (missed = undefined);
     untrack(() => {
       failed = refused(tab.why ?? '');
       if (tab.state === 'connecting') connect();
@@ -93,7 +97,6 @@
   });
   async function connect() {
     tab.state = 'connecting';
-    tab.why = '';
     questioned = false;
     const node = await withUser(tab.node, tab.id, 'Administrator');
     if (!node) return stop(t('Cancelled.'));
@@ -286,8 +289,10 @@
     const off = [
       listen<Closed>('closed', e => {
         if (e.payload.tab !== tab.id) return;
-        if (tab.away) tab.why = e.payload.reason;
-        else stop(e.payload.reason);
+        if (tab.away) {
+          missed = e.payload;
+          tab.why = e.payload.reason;
+        } else stop(e.payload.reason);
       }),
       listen<{ tab: string; event: string }>('screen', e => {
         if (e.payload.tab !== tab.id || tab.away) return;
@@ -299,6 +304,7 @@
         }
         const first = tab.state !== 'on';
         tab.state = 'on';
+        tab.why = '';
         failed = false;
         if (first && active) focus();
         grab();

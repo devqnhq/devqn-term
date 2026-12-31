@@ -20,19 +20,21 @@
   });
 
   let leaving = false;
+  /** This window has the output and the text. Handing them back before that would mix up the two windows. */
+  const settled = new Promise(r => window.addEventListener('settled', r, { once: true }));
   async function leave() {
     if (leaving) return;
     leaving = true;
-    const state = tab?.state ?? 'on',
-      waiting = !!tab?.waiting,
-      why = tab?.why;
-    if (!tab || waiting || state === 'connecting') {
+    // The main window still has everything, and notices that this one is gone
+    if (!tab) return getCurrentWindow().destroy();
+    await settled;
+    const { state, why } = tab,
+      waiting = !!tab.waiting;
+    if (waiting || state === 'connecting') {
       // Nothing to hand over: the main window connects. Without its tab this one can no longer do the same
-      const mine = !!tab,
-        left = term?.shown();
+      const left = term?.shown();
       app.tabs = [];
-      // Before it has the tab, the connection is still the one of the main window
-      if (mine) await invoke('close_tab', { tab: alone, keep: true });
+      await invoke('close_tab', { tab: alone, keep: true });
       await emit('away-home', { id: alone, state, waiting, why, left });
       return getCurrentWindow().destroy();
     }
@@ -77,7 +79,7 @@
       if (e.payload.tab === alone) early.closed = e.payload;
     });
     listen<{ tab: Tab; sessions: Node[]; settings: Settings }>('away-take', async ({ payload: p }) => {
-      if (p.tab.id !== alone || app.tabs.length) return;
+      if (p.tab.id !== alone || app.tabs.length || leaving) return;
       Object.assign(settings, p.settings);
       const dark = matchMedia('(prefers-color-scheme: dark)').matches;
       document.documentElement.dataset.theme = settings.theme === 'system' ? (dark ? 'dark' : 'light') : settings.theme;
