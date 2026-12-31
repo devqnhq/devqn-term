@@ -38,6 +38,8 @@ export const defaults: Settings = {
   historyDays: 30,
   historyMax: 2048,
   updates: true,
+  keepass: '',
+  keepassKey: '',
   recent: []
 };
 
@@ -88,7 +90,8 @@ const emptyOptions = (): Options => ({
   baud: 0,
   cmd: [],
   localDir: '',
-  remoteDir: ''
+  remoteDir: '',
+  keepass: ''
 });
 export function newNode(kind: Kind, over: Partial<Node> = {}): Node {
   return {
@@ -167,13 +170,17 @@ export function chain(node: Node): Node[] {
 export const address = (n: Node) =>
   n.Kind === 'Shell' ? n.Opt.cmd.join(' ') : `${n.User ? n.User + '@' : ''}${n.Host}${n.Port ? ':' + n.Port : ''}`;
 
-let saving: Promise<unknown> = Promise.resolve();
+let saving = Promise.resolve(true);
+/** False if the list could not be written, which the person has seen by then. */
 export function save() {
   if (alone) return saving;
   const sessions = $state.snapshot(app.sessions);
   saving = saving
     .then(() => invoke('save_sessions', { sessions }))
-    .catch(e => ui.alert(t('Could not save the session list'), String(e)));
+    .then(
+      () => true,
+      e => ui.alert(t('Could not save the session list'), String(e)).then(() => false)
+    );
   return saving;
 }
 

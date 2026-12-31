@@ -82,7 +82,13 @@
         username = u.text.trim();
       }
       if (!types.includes('password')) return rfb?.sendCredentials({ username, password: '', target: '' });
-      const saved = tab.stored && !failed ? await invoke<string | null>('vnc_password', { id: tab.node.Id }) : null;
+      let saved: string | null = null;
+      try {
+        if (tab.stored && !failed) saved = await invoke('vnc_password', { tab: tab.id, id: tab.node.Id });
+      } catch (e) {
+        invoke('close_tab', { tab: tab.id, keep: true });
+        return stop(String(e));
+      }
       const r =
         saved !== null
           ? { text: saved, save: false }
@@ -90,10 +96,12 @@
               title: t('Enter the VNC password'),
               text: tab.node.Host,
               kind: 'password',
-              save: tab.stored,
+              save: tab.stored && !tab.node.Opt.keepass,
               tab: tab.id
             });
       if (!r) {
+        // The entry may be corrected by the next try
+        if (tab.node.Opt.keepass) failed = false;
         invoke('close_tab', { tab: tab.id, keep: true });
         return stop(t('Cancelled.'));
       }

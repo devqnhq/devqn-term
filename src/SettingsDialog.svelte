@@ -6,6 +6,7 @@
   import { languages, setLanguage, t } from './i18n.svelte';
   import { themes } from './themes';
   import { setupHistory } from './history.svelte';
+  import { keepassItems, setupKeePass } from './keepass.svelte';
   import { setup } from './transfers.svelte';
   import { check as lookForUpdate, update } from './update.svelte';
 
@@ -75,6 +76,31 @@
       ui.alert(t('Not saved'), String(e));
     }
     refresh();
+  }
+  let keepassOpen = $state(false);
+  const refreshKeePass = async () => (keepassOpen = await invoke('keepass_open'));
+  refreshKeePass();
+  async function pickKeePass(key: 'keepass' | 'keepassKey') {
+    const f = await openFile(
+      key === 'keepass'
+        ? { title: t('Choose the KeePass file'), multiple: false, filters: [{ name: 'KeePass', extensions: ['kdbx'] }] }
+        : { title: t('Choose the key file'), multiple: false }
+    );
+    if (f) setKeePass({ [key]: f });
+  }
+  async function setKeePass(to: { keepass?: string; keepassKey?: string }) {
+    Object.assign(settings, to);
+    await setupKeePass();
+    refreshKeePass();
+  }
+  /** Says at once if the file or its password is wrong, and not when a session connects. */
+  async function openKeePass() {
+    try {
+      await keepassItems();
+    } catch (e) {
+      ui.alert(t('Notice'), String(e));
+    }
+    refreshKeePass();
   }
   async function pickEditor() {
     const f = await openFile({ title: t('Choose the program'), multiple: false });
@@ -240,10 +266,43 @@
           {master.enabled ? t('Change the master password') : t('Set a master password')}
         </button>{/if}
       {#if master.enabled && !master.locked}
-        <button class="fit" onclick={() => invoke('master_lock').then(refresh)}>{t('Lock now')}</button>
+        <button class="fit" onclick={() => invoke('master_lock').then(refresh).then(refreshKeePass)}>
+          {t('Lock now')}
+        </button>
         <button class="fit" onclick={() => setMaster(true)}>{t('Remove it')}</button>
       {/if}
     </div>
+    <h3>KeePass</h3>
+    <p>{t('Sessions can take their password from a KeePass file. It is only read, never changed.')}</p>
+    <label>
+      {t('KeePass file')}<span class="row">
+        <input readonly value={settings.keepass} placeholder={t('Not chosen')} />
+        <button class="fit" type="button" onclick={() => pickKeePass('keepass')}>{t('Choose')}</button>
+        {#if settings.keepass}<button
+            class="fit"
+            type="button"
+            onclick={() => setKeePass({ keepass: '', keepassKey: '' })}
+          >
+            {t('Do not use')}
+          </button>{/if}
+      </span>
+    </label>
+    {#if settings.keepass}
+      <label>
+        {t('Key file')}<span class="row">
+          <input readonly value={settings.keepassKey} placeholder={t('Optional')} />
+          <button class="fit" type="button" onclick={() => pickKeePass('keepassKey')}>{t('Choose')}</button>
+          {#if settings.keepassKey}<button class="fit" type="button" onclick={() => setKeePass({ keepassKey: '' })}>
+              {t('Do not use')}
+            </button>{/if}
+        </span>
+      </label>
+      <div class="row">
+        {#if keepassOpen}<button class="fit" onclick={() => invoke('keepass_lock').then(refreshKeePass)}>
+            {t('Lock KeePass')}
+          </button>{:else}<button class="fit" onclick={openKeePass}>{t('Unlock KeePass')}</button>{/if}
+      </div>
+    {/if}
     <div class="row"><button class="fit" onclick={exportAll}>{t('Export sessions')}</button></div>
     <p>
       {t('Data folder: {0}', folder)}

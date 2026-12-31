@@ -37,8 +37,9 @@ export async function session(
   }
   await app.click(save);
 }
+/** A row of the session tree, scrolled into view: the list gets longer than the window. */
 export const node = name =>
-  `return [...document.querySelectorAll('.tree [data-node]')].find(n => n.querySelector('.name').textContent === ${JSON.stringify(name)})`;
+  `return (n => (n?.scrollIntoView({ block: 'nearest' }), n))([...document.querySelectorAll('.tree [data-node]')].find(n => n.querySelector('.name').textContent === ${JSON.stringify(name)}))`;
 /** The name of a session, which moves it when dragged. */
 export const grip = name => node(name) + `?.querySelector('.name')`;
 export async function nodeMenu(app, name, item) {

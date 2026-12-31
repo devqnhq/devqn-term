@@ -143,7 +143,9 @@
       invoke('term_resize', { tab: tab.id, cols: term.cols, rows: term.rows });
       if (canFocus()) term.focus();
     } catch (e) {
-      stop(String(e), retrying);
+      // Who has just said no is not asked again every five seconds
+      const no = [t('Cancelled.'), t('KeePass is locked.')].some(x => String(e).includes(x));
+      stop(String(e), retrying && !no);
     }
   }
   let retrying = false;

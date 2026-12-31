@@ -22,7 +22,7 @@ const list = [];
 /** `area` groups the report. Every test leaves the app without open dialogs. */
 export const feature = (area, name, run) => list.push({ area, name, run });
 
-for (const f of ['sessions', 'terminal', 'files', 'ftp', 'network', 'remote', 'update', 'settings']) {
+for (const f of ['sessions', 'terminal', 'files', 'ftp', 'network', 'remote', 'keepass', 'update', 'settings']) {
   if (only.length && !only.includes(f)) continue;
   await import(`./tests/${f}.mjs`).then(m => m.default(feature, ctx));
 }

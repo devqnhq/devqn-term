@@ -8,6 +8,7 @@ pub mod files;
 pub mod ftp;
 pub mod history;
 pub mod import;
+pub mod keepass;
 pub mod keyboard;
 pub mod net;
 pub mod picture;
@@ -98,6 +99,9 @@ struct Core {
     lines: Mutex<HashMap<String, Line>>,
     /// Watched folders, by tab.
     watches: Mutex<HashMap<String, Watch>>,
+    keepass: Arc<Mutex<keepass::KeePass>>,
+    /// Held while asking for the password of the KeePass file, so that ten tabs do not ask ten times.
+    unlocking: tokio::sync::Mutex<()>,
 }
 struct Line {
     state: &'static str,
@@ -180,14 +184,37 @@ fn master_status() -> vault::Status {
 fn master_unlock(password: String) -> R<bool> {
     vault::unlock(&password)
 }
-#[tauri::command]
-fn master_lock() {
-    vault::lock()
+#[tauri::command(async)]
+fn master_lock(c: State<Core>) {
+    vault::lock();
+    c.keepass.lock().unwrap().lock()
 }
 /// An empty password removes the master password.
 #[tauri::command(async)]
 fn master_set(password: String, ids: Vec<String>) -> R<()> {
     vault::set_master(&password, &ids)
+}
+
+#[tauri::command(async)]
+fn keepass_setup(c: State<Core>, file: PathBuf, key_file: PathBuf) {
+    c.keepass.lock().unwrap().setup(file, key_file)
+}
+#[tauri::command(async)]
+fn keepass_open(c: State<Core>) -> bool {
+    c.keepass.lock().unwrap().is_open()
+}
+#[tauri::command(async)]
+fn keepass_unlock(c: State<Core>, password: String) -> R<bool> {
+    c.keepass.lock().unwrap().unlock(&password)
+}
+#[tauri::command(async)]
+fn keepass_lock(c: State<Core>) {
+    c.keepass.lock().unwrap().lock()
+}
+/// The entries without their passwords. None while locked.
+#[tauri::command(async)]
+fn keepass_list(c: State<Core>) -> R<Option<Vec<keepass::Item>>> {
+    c.keepass.lock().unwrap().list()
 }
 
 #[tauri::command(async)]
@@ -248,6 +275,49 @@ async fn saved(id: &str) -> Option<String> {
     let id = id.to_string();
     tokio::task::spawn_blocking(move || vault::get(&id)).await.ok().flatten()
 }
+/// The password of a session: from KeePass if it has an entry there, otherwise from the keychain.
+async fn known(c: &Core, ask_fn: &AskFn, n: &Node) -> anyhow::Result<Option<String>> {
+    if n.opt.keepass.is_empty() {
+        return Ok(saved(&n.id).await);
+    }
+    match from_keepass(c, ask_fn, &n.opt.keepass).await? {
+        Ok(p) => Ok(Some(p)),
+        // Said clearly, then the password can still be typed. As a question, so that a tunnel that connects again by
+        // itself does not open one window after the other
+        Err(e) => {
+            ask::ask(ask_fn, AskKind::Alert, n.name.clone(), e, false).await;
+            Ok(None)
+        }
+    }
+}
+/// The inner error is a file or an entry that cannot be read, the outer one that nobody unlocked the file.
+async fn from_keepass(c: &Core, ask_fn: &AskFn, id: &str) -> anyhow::Result<R<String>> {
+    let _one = c.unlocking.lock().await;
+    let mut title = t!("Enter the password of the KeePass file");
+    loop {
+        let (k, id) = (c.keepass.clone(), id.to_string());
+        let look = move || {
+            let mut k = k.lock().unwrap();
+            (k.password(&id), k.name())
+        };
+        let (found, name) = tokio::task::spawn_blocking(look).await?;
+        if let Some(r) = found.transpose() {
+            return Ok(r);
+        }
+        let r =
+            ask::ask(ask_fn, AskKind::Master, title, name, false).await.with_context(|| t!("KeePass is locked."))?;
+        let k = c.keepass.clone();
+        match tokio::task::spawn_blocking(move || k.lock().unwrap().unlock(&r.text)).await? {
+            Ok(true) => title = t!("Enter the password of the KeePass file"),
+            Ok(false) => title = t!("Wrong password or key file, try again"),
+            Err(e) => return Ok(Err(e)),
+        }
+    }
+}
+/// Whether to offer saving a typed password. Those of KeePass stay there.
+fn can_save(n: &Node, stored: bool) -> bool {
+    stored && n.opt.keepass.is_empty()
+}
 async fn remember(app: &AppHandle, id: &str, p: String) {
     let id = id.to_string();
     if let Ok(Err(e)) = tokio::task::spawn_blocking(move || vault::set(&id, &p)).await {
@@ -282,8 +352,8 @@ async fn login_with(
         key_path: n.key_path.clone(),
         behind: behind(before),
     };
-    let pass = if stored { saved(&n.id).await } else { None };
-    let r = ssh::connect(&target, pass, stored, c.trust.clone(), ask, via).await?;
+    let pass = if stored { known(c, &ask, n).await? } else { None };
+    let r = ssh::connect(&target, pass, can_save(n, stored), c.trust.clone(), ask, via).await?;
     if let Some(p) = r.save {
         remember(app, &n.id, p).await
     }
@@ -293,6 +363,7 @@ async fn login_with(
 /// The saved password, or asks the user.
 async fn password(
     app: &AppHandle,
+    c: &Core,
     ask_fn: &AskFn,
     n: &Node,
     title: &str,
@@ -301,11 +372,11 @@ async fn password(
 ) -> anyhow::Result<String> {
     if stored
         && !retry
-        && let Some(p) = saved(&n.id).await
+        && let Some(p) = known(c, ask_fn, n).await?
     {
         return Ok(p);
     }
-    let r = ask::ask(ask_fn, AskKind::Password, title, format!("{}@{}", n.user, n.host), stored)
+    let r = ask::ask(ask_fn, AskKind::Password, title, format!("{}@{}", n.user, n.host), can_save(n, stored))
         .await
         .context(t!("Cancelled."))?;
     if r.save {
@@ -437,7 +508,7 @@ async fn open_terminal(
                     let password = if anon {
                         "guest".into()
                     } else {
-                        password(&app, &a, &node, &title, stored, tries > 0).await?
+                        password(&app, &c, &a, &node, &title, stored, tries > 0).await?
                     };
                     let l = ftp::Login {
                         host: node.host.clone(),
@@ -792,6 +863,8 @@ fn close_leftovers(app: AppHandle, c: State<Core>) {
     for t in tabs {
         close_tab(app.clone(), app.state(), app.state(), t, false)
     }
+    // Nobody can answer these any more
+    app.state::<Asks>().cancel_all()
 }
 
 /// With `keep`, the tab is about to reconnect and its transfers wait for it.
@@ -971,12 +1044,16 @@ async fn open_rdp(
     let stop = begin(&c, &tab);
     let ask_fn = asker(&app, &tab);
     let work = async {
-        let known = c.typed.lock().unwrap().get(&tab).filter(|_| !retry).cloned();
-        let password = match known {
+        // KeePass may have a newer one, or be locked by now
+        let again = !retry && node.opt.keepass.is_empty();
+        let typed = c.typed.lock().unwrap().get(&tab).filter(|_| again).cloned();
+        let password = match typed {
             Some(p) => p,
-            None => password(&app, &ask_fn, &node, &t!("Enter the Windows password"), stored, retry).await?,
+            None => password(&app, &c, &ask_fn, &node, &t!("Enter the Windows password"), stored, retry).await?,
         };
-        c.typed.lock().unwrap().insert(tab.clone(), password.clone());
+        if node.opt.keepass.is_empty() {
+            c.typed.lock().unwrap().insert(tab.clone(), password.clone());
+        }
         let (mut host, mut port) = (node.host.clone(), node.port);
         let server = format!("{host}:{port}{}", behind(&via));
         if let Some(h) = hops(&app, &c, &tab, &via).await? {
@@ -1104,13 +1181,21 @@ fn vnc_send(c: State<Core>, request: Request) {
     }
 }
 /// The page speaks VNC itself, so it needs this password. It never gets those of other kinds of sessions.
-#[tauri::command(async)]
-fn vnc_password(c: State<Core>, id: String) -> Option<String> {
-    let mut vnc = false;
-    for n in c.store.lock().unwrap().load().ok()?.0 {
-        n.walk(&mut |x| vnc |= x.id == id && x.kind == Kind::Vnc)
+#[tauri::command]
+async fn vnc_password(app: AppHandle, c: State<'_, Core>, tab: String, id: String) -> R<Option<String>> {
+    let mut vnc = None;
+    let Ok((all, _)) = c.store.lock().unwrap().load() else { return Ok(None) };
+    for n in &all {
+        n.walk(&mut |x| {
+            if x.id == id && x.kind == Kind::Vnc {
+                vnc = Some(x.clone())
+            }
+        })
     }
-    vnc.then(|| vault::get(&id)).flatten()
+    let Some(n) = vnc else { return Ok(None) };
+    let stop = c.opening.lock().unwrap().get(&tab).cloned().unwrap_or_default();
+    let ask_fn = asker(&app, &tab);
+    tokio::select! { r = known(&c, &ask_fn, &n) => r.map_err(text), _ = stop.cancelled() => Err(t!("Cancelled.")) }
 }
 
 // ---- Tools ----
@@ -1776,6 +1861,8 @@ pub fn run() {
         jobs: Default::default(),
         servers: Default::default(),
         watches: Default::default(),
+        keepass: Default::default(),
+        unlocking: Default::default(),
         lines: Default::default(),
         relays: Default::default(),
         dir,
@@ -1834,6 +1921,11 @@ pub fn run() {
             set_password,
             delete_password,
             copy_password,
+            keepass_setup,
+            keepass_open,
+            keepass_unlock,
+            keepass_lock,
+            keepass_list,
             master_status,
             master_unlock,
             master_lock,

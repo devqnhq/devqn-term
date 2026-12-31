@@ -124,7 +124,7 @@ While a remote desktop has the keyboard, keys go to the remote computer.
 
 ## Security and privacy
 
-- **Passwords** are saved only if you ask for it, in the keychain of your operating system and never in the session file. An optional master password also encrypts them (Argon2id, AES-256-GCM).
+- **Passwords** are saved only if you ask for it, in the keychain of your operating system and never in the session file. They can also come from a KeePass file (`.kdbx`), which is only read. An optional master password also encrypts them (Argon2id, AES-256-GCM).
 - **Servers** show their key or certificate the first time you connect. If it changes later, you are warned.
 - **Undo copies** stay on your computer, encrypted with a key in the keychain.
 - **Network:** the app connects to the servers you open, and to GitHub to look for a new version, which you can turn off.

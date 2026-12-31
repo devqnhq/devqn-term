@@ -27,6 +27,7 @@ Read this to find the file to change.
 | Session list | `store.rs` | `Tree.svelte`, `SessionDialog.svelte`, `Home.svelte` |
 | Importing from other tools | `import/` | `ImportDialog.svelte` |
 | Passwords, master password | `vault.rs` | `SettingsDialog.svelte`, `Password.svelte` |
+| Passwords from a KeePass file | `keepass.rs`, `known` in `lib.rs` | `keepass.svelte.ts`, `KeePassDialog.svelte`, `SettingsDialog.svelte`, `SessionDialog.svelte` |
 | New versions | `update.rs` | `update.svelte.ts`, the bar in `App.svelte` |
 | Known server keys and certificates | `trust.rs` | |
 | Questions to the user while connecting | `ask.rs` | `AskDialog.svelte` |

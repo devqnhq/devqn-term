@@ -20,6 +20,8 @@ argon2 = "0.6"
 base64 = "0.22"
 dirs = "6"
 jiff = "0.2"
+# Only for reading. Writing is a feature of its own, which only the tests turn on
+keepass = "0.18"
 portable-pty = "0.9"
 russh = "0.67"
 russh-sftp = "4"
@@ -63,8 +65,16 @@ keyring = { version = "3", features = ["apple-native"] }
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
 
 [dev-dependencies]
+keepass = { version = "0.18", features = ["save_kdbx4"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tempfile = "3"
+
+# KeePass files are slow to open on purpose, and take many times longer without this
+[profile.dev.package]
+keepass = { opt-level = 3 }
+aes = { opt-level = 3 }
+cipher = { opt-level = 3 }
+rust-argon2 = { opt-level = 3 }
 
 [profile.release]
 strip = true

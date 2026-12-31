@@ -26,6 +26,7 @@ What went wrong is in `/tmp/e2e-out`, with a picture of the window for each fail
 | `files.mjs`    | File manager, over SFTP. `ftp.mjs` repeats it over FTP and FTPS, and tries a jump host       |
 | `network.mjs`  | Tunnels, jump hosts, one command on many servers, tools, keys, file servers                  |
 | `remote.mjs`   | RDP and VNC                                                                                  |
+| `keepass.mjs`  | Passwords from a KeePass file, for SSH and VNC                                               |
 | `update.mjs`   | Looking for a new version, and refusing one that is not ours                                 |
 | `settings.mjs` | Looks, language, restart, master password, damaged files, portable use                       |
 

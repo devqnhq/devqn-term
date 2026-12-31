@@ -35,6 +35,13 @@ fn mobaxterm() {
 }
 
 #[test]
+fn a_list_from_someone_else_gets_no_password_of_keepass() {
+    let t = r#"{"Version":1,"Sessions":[{"Kind":"Folder","Name":"f","Children":[{"Kind":"Ssh","Name":"a","Host":"h","Opt":{"keepass":"0123","startup":"ls"}}]}]}"#;
+    let node = &run("list.json", t).1.nodes[0].children[0];
+    assert_eq!((node.opt.keepass.as_str(), node.opt.startup.as_str()), ("", "ls"));
+}
+
+#[test]
 fn importing_twice_adds_nothing() {
     let mut s = vec![];
     assert_eq!(merge(&mut s, run("MobaXterm.ini", MOBA).1.nodes), (3, 0));

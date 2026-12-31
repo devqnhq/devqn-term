@@ -8,6 +8,14 @@ pub fn json(text: &str, out: &mut Imported) -> Result<()> {
     let v: Value = serde_json::from_str(text)?;
     if v.get("Sessions").is_some() {
         out.nodes = serde_json::from_value::<Document>(v)?.sessions;
+        // A list from someone else could otherwise send a KeePass password to a server of theirs
+        fn unlink(nodes: &mut [Node]) {
+            for n in nodes {
+                n.opt.keepass.clear();
+                unlink(&mut n.children)
+            }
+        }
+        unlink(&mut out.nodes);
         out.count = Node::count(&out.nodes);
         return Ok(());
     }

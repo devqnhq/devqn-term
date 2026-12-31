@@ -75,7 +75,7 @@ MobaXterm, PuTTY, KiTTY, WinSCP, mRemoteNG, RDCMan, FileZilla, Xshell, SecureCRT
 
 ## Bảo mật và riêng tư
 
-- **Mật khẩu** chỉ lưu khi bạn chọn, nằm trong kho mật khẩu của hệ điều hành. Có thể đặt thêm mật khẩu chủ để mã hóa.
+- **Mật khẩu** chỉ lưu khi bạn chọn, nằm trong kho mật khẩu của hệ điều hành. Cũng có thể lấy từ file KeePass (`.kdbx`), app chỉ đọc file này. Có thể đặt thêm mật khẩu chủ để mã hóa.
 - **Server** hiện key hoặc chứng chỉ ở lần kết nối đầu. Sau này nếu nó đổi, app cảnh báo.
 - **Bản sao để hoàn tác** nằm trên máy bạn và được mã hóa.
 - **Mạng:** app chỉ kết nối tới server bạn mở, và hỏi GitHub xem có bản mới không. Việc hỏi này tắt được trong Cài đặt.

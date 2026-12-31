@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Sessions can take their password from a KeePass file (`.kdbx`), with or without a key file. Choose the file in the
+  settings and the entry in the session. The app asks for the password of the file once, and only reads the file
 - A terminal or RDP tab can move to a window of its own, for a second screen: right-click the tab, "Open in its own
   window". The session stays connected. Closing that window brings the tab back
 

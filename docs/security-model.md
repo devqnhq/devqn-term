@@ -14,11 +14,25 @@ to the program for portable use. On macOS and Linux only the user can open it.
 | Master password | Not stored. `master.json` holds a random key encrypted with it (Argon2id, AES-256-GCM) |
 | Sessions: names, hosts, users, settings | `sessions.json`, plain text |
 | Known server keys and certificates | `trusted.json` |
+| Passwords from KeePass | Only in memory, until "Lock KeePass", "Lock now" or the end of the app. `sessions.json` has the id of the entry, `settings.json` the path of the file |
 | What undo keeps | Encrypted with AES-256-GCM, key in the keychain, see [undo](modules/undo/README.md) |
 | RDP log | `logs/rdp-<date>.log`, deleted after 7 days, without addresses, user names or passwords |
 
 With a master password, the passwords are encrypted before they go into the keychain. The id of the session is part of
 the check, so an entry cannot be swapped for another one.
+
+## KeePass
+
+`keepass.rs` reads passwords from a `.kdbx` file the user chose. The file is never written. The answer that opens it is
+asked for with `AskKind::Master`, so tunnels do not keep it to connect again. After "Lock KeePass" nothing gets a password
+from the file until it is unlocked. Connections that are open stay open, and an open FTP tab keeps its password to sign
+in again for transfers.
+
+- The page gets the title, user name and group of the entries, never a password. VNC is the exception, as below.
+- A session is tied to the id of an entry. If the entry is gone or in the recycle bin, the user is told and asked. Never
+  pick another entry by its name or address: that would send a password to the wrong server.
+- A password of KeePass is never copied to the keychain.
+- Importing a session list drops the links. Otherwise a list from someone else could name an entry and a server of theirs.
 
 ## Trust
 

@@ -32,6 +32,8 @@ export interface Options {
   /** Folders to open first in the file manager. */
   localDir: string;
   remoteDir: string;
+  /** Id of the KeePass entry with the password. */
+  keepass: string;
 }
 
 /** A session or a folder. Field names match `sessions.json`. */
@@ -180,6 +182,9 @@ export interface Settings {
   historyMax: number;
   /** Look for a new version of the app at the start. */
   updates: boolean;
+  /** The KeePass file with passwords of sessions, and its key file. */
+  keepass: string;
+  keepassKey: string;
   /** Ids of the sessions used last, newest first. */
   recent: string[];
 }

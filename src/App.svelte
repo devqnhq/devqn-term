@@ -58,6 +58,7 @@
     walk
   } from './state.svelte';
   import { setupHistory, showHistory, view } from './history.svelte';
+  import { setupKeePass } from './keepass.svelte';
   import { detect, setLanguage, t } from './i18n.svelte';
   import { launch, running } from './tunnels.svelte';
   import { queue, setup, transfers, unfinished } from './transfers.svelte';
@@ -115,7 +116,12 @@
     dialog = null;
     if (d.isNew) d.list.push(n);
     else Object.assign(d.node, { ...n, Children: d.node.Children });
-    save();
+    const written = save();
+    // KeePass has it now. Only once the link is on the disk, or the session could end up with neither
+    if (n.Opt.keepass)
+      written
+        .then(ok => ok && invoke('delete_password', { id: n.Id }))
+        .catch(e => ui.alert(t('The old password was not deleted'), String(e)));
     const kept = connect && byId(n.Id);
     if (kept) openTab(kept);
   }
@@ -514,6 +520,7 @@
       await setLanguage(settings.language);
       setup();
       setupHistory();
+      await setupKeePass(); // before any tab connects
       shells = await invoke('list_shells');
       try {
         const r = await invoke<{ sessions: Node[]; from_backup: boolean }>('load_sessions');
@@ -543,7 +550,7 @@
     listen<{
       id: number;
       tab: string;
-      kind: 'confirm' | 'danger' | 'text' | 'password';
+      kind: 'confirm' | 'danger' | 'text' | 'password' | 'alert';
       title: string;
       text: string;
       save: boolean;

@@ -1,9 +1,11 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { open } from '@tauri-apps/plugin-dialog';
+  import KeePassDialog from './KeePassDialog.svelte';
   import Modal from './Modal.svelte';
   import Password from './Password.svelte';
-  import { app, focused, isSession, ui, walk } from './state.svelte';
+  import { app, focused, isSession, settings, ui, walk } from './state.svelte';
+  import { keepassItems, type KeePassItem } from './keepass.svelte';
   import { t } from './i18n.svelte';
   import { colors, kindNames, ports, type Kind, type Node } from './types';
 
@@ -25,11 +27,37 @@
 
   const kinds: Kind[] = ['Ssh', 'Rdp', 'Sftp', 'Ftp', 'Vnc', 'Telnet', 'Serial', 'Shell'];
   const remote = $derived(n.Kind in ports);
+  const withPassword = $derived(remote && n.Kind !== 'Telnet');
   const overSsh = $derived(n.Kind === 'Ssh' || n.Kind === 'Sftp');
   const jumps = $derived([...walk(app.sessions)].filter(x => isSession(x) && x.Kind === 'Ssh' && x.Id !== n.Id));
 
   // svelte-ignore state_referenced_locally
   if (!isNew) invoke<boolean>('has_password', { id: node.Id }).then(v => (saved = v));
+  let items = $state<KeePassItem[] | null>(null),
+    entry = $state('');
+  // Its name, if that needs no question
+  // svelte-ignore state_referenced_locally
+  if (node.Opt.keepass)
+    invoke<KeePassItem[] | null>('keepass_list')
+      .then(l => (entry ||= l?.find(i => i.id === node.Opt.keepass)?.title ?? ''))
+      .catch(() => {});
+  /** The user name that came from KeePass. Another entry replaces it, but not one that was typed. */
+  let filled = '';
+  async function choose() {
+    try {
+      items = await keepassItems();
+    } catch (e) {
+      ui.alert(t('Notice'), String(e));
+    }
+  }
+  function pick(i: KeePassItem) {
+    items = null;
+    n.Opt.keepass = i.id;
+    entry = i.title;
+    if (!n.User || n.User === filled) n.User = filled = i.user;
+    password = '';
+  }
+
   invoke<string[]>('list_serial').then(v => (serial = v));
 
   // Show the options right away if any of them is in use
@@ -62,6 +90,7 @@
       return void (error = t('The port must be a number from 1 to 65535.'));
     n.Name = n.Name.trim() || n.Host || n.Opt.cmd[0];
     if (!overSsh) n.KeyPath = '';
+    if (!withPassword) n.Opt.keepass = '';
     try {
       if (password) await invoke('set_password', { id: n.Id, password });
       else if (forget) await invoke('delete_password', { id: n.Id });
@@ -134,7 +163,16 @@
         />
       </label>
     {/if}
-    {#if remote && n.Kind !== 'Telnet'}
+    {#if withPassword && n.Opt.keepass}
+      <label>
+        {overSsh ? t('Password or key passphrase') : t('Password')}<span class="row">
+          <input readonly value={entry ? `KeePass: ${entry}` : t('From KeePass')} />
+          <button class="fit" type="button" onclick={choose}>{t('Choose')}</button>
+          <button class="fit" type="button" onclick={() => (n.Opt.keepass = '')}>{t('Do not use KeePass')}</button>
+        </span>
+      </label>
+      {#if saved}<p>{t('The password saved on this computer will be deleted.')}</p>{/if}
+    {:else if withPassword}
       <label>
         {overSsh ? t('Password or key passphrase') : t('Password')}<Password
           bind:value={password}
@@ -146,6 +184,9 @@
           <input type="checkbox" bind:checked={forget} />
           {t('Delete the saved password')}
         </label>{/if}
+      {#if settings.keepass}<div class="row">
+          <button class="fit" type="button" onclick={choose}>{t('Take it from KeePass')}</button>
+        </div>{/if}
     {/if}
     {#if overSsh}
       <label>
@@ -237,6 +278,7 @@
     </div>
   </form>
 </Modal>
+{#if items}<KeePassDialog {items} onclose={() => (items = null)} onpick={pick} />{/if}
 
 <style>
   .kinds {

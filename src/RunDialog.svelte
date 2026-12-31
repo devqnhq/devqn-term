@@ -2,6 +2,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import Modal from './Modal.svelte';
   import { app, chain, chosen, fold, ui, walk } from './state.svelte';
+  import { keepassItems } from './keepass.svelte';
   import { t } from './i18n.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
@@ -38,6 +39,13 @@
       if (!r?.text.trim()) return;
       user = r.text.trim();
     }
+    // The same for KeePass
+    if (hosts.some(n => picked.includes(n.Id) && [n, ...chain(n)].some(x => x.Opt.keepass)))
+      try {
+        if (!(await keepassItems())) return;
+      } catch (x) {
+        return void ui.alert(t('Notice'), String(x));
+      }
     busy = true;
     stopped = false;
     rows = Object.fromEntries(picked.map(p => [p, { state: 'wait', output: '', open: false }]));

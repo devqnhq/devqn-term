@@ -17,6 +17,11 @@ pub enum AskKind {
     Danger,
     Text,
     Password,
+    /// A password that opens other passwords. The page treats it the same, but no code may keep the answer.
+    #[serde(rename = "password")]
+    Master,
+    /// Something to know before going on. There is nothing to answer.
+    Alert,
 }
 
 #[derive(Clone, Serialize)]
@@ -48,6 +53,9 @@ impl Asks {
         if let Some((_, tx)) = self.open.lock().unwrap().remove(&id) {
             let _ = tx.send(reply);
         }
+    }
+    pub fn cancel_all(&self) {
+        self.open.lock().unwrap().clear()
     }
     /// Closing a tab cancels its open questions.
     pub fn cancel_tab(&self, tab: &str) {

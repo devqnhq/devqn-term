@@ -57,6 +57,8 @@ pub struct Opt {
     /// Folders to open first in the file manager.
     pub local_dir: String,
     pub remote_dir: String,
+    /// Id of the KeePass entry with the password.
+    pub keepass: String,
 }
 
 fn new_id() -> String {

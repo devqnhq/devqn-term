@@ -35,7 +35,7 @@
   interface Question {
     id: number;
     tab: string;
-    kind: 'confirm' | 'danger' | 'text' | 'password';
+    kind: 'confirm' | 'danger' | 'text' | 'password' | 'alert';
     title: string;
     text: string;
     save: boolean;
