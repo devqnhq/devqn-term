@@ -1,5 +1,5 @@
 import { App, clipboard } from '../app.mjs';
-import { assert, closeAll, online, session, sh, sleep, tabMenu, until } from './common.mjs';
+import { assert, closeAll, online, open, session, sh, sleep, tabMenu, until } from './common.mjs';
 
 export default (feature, ctx) => {
   const A = 'Remote desktop';
@@ -105,6 +105,38 @@ export default (feature, ctx) => {
     }, 'the server to start again');
     await app.click('Reconnect');
     await online(app, 'rdp');
+    await closeAll(app);
+  });
+  feature(A, 'RDP: a password refused in its own window is asked for again after coming back', async ({ app }) => {
+    await open(app, 'rdp');
+    await online(app, 'rdp');
+    await tabMenu(app, 'rdp', 'Open in its own window');
+    await app.until(() => app.js(`return !!document.querySelector('.tab.out')`), 'the tab to leave', 20000);
+    await app.at(...(await app.middle(`return document.querySelector('.tab.out span')`)));
+    await app.inOther(async () => {
+      await until(async () => (await app.js(`return document.querySelector('canvas')?.width`)) > 100, 'the picture');
+      // xrdp shows its own form instead of refusing, so the answer of the app is replaced
+      await app.js(`const f = window.fetch;
+        window.fetch = (u, o) => /open_rdp/.test(decodeURIComponent(String(u.url ?? u)))
+          ? Promise.resolve(new Response(JSON.stringify('Sign-in refused: check the user name, password and domain.'),
+              { headers: { 'content-type': 'application/json', 'tauri-response': 'error' } }))
+          : f(u, o)`);
+      sh('pkill -u tester Xorg || true');
+      await app.sees('Reconnect', 30000);
+      await app.click('Reconnect');
+      await app.sees('Sign-in refused');
+    });
+    await app.click('Bring back to this window');
+    await until(async () => !(await app.has('This tab is in its own window.')), 'the tab to come back');
+    await app.sees('Sign-in refused');
+    await app.click('Reconnect');
+    await app.sees('Enter the Windows password');
+    await app.js(
+      `const i = top().querySelector('input[type=password]'); i.value = 'test123'; i.dispatchEvent(new Event('input', { bubbles: true }))`
+    );
+    await app.click('Continue');
+    await online(app, 'rdp');
+    await until(async () => (await colors(app)) > 2, 'the picture', 30000);
     await closeAll(app);
   });
 };

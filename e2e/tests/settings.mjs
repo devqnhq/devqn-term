@@ -202,6 +202,8 @@ export default (feature, ctx) => {
     await app.click('Save');
     await app.sees('Enter the master password');
     await answer(app, 'chủ nhà 123');
+    // Encrypting takes a while. A click before the form is gone would not reach the list
+    await app.until(() => app.js(`return !dialogs.length || own(top()).includes('The password was not saved')`), 'the form to close');
     assert(!(await app.has('The password was not saved')));
     await open(app, 'kept (2)');
     await online(app, 'kept (2)');
